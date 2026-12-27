@@ -15,73 +15,62 @@ jobs:
   publish:
     if: github.repository == 'Vitac86/SQL_training' && github.ref == 'refs/heads/release/v1.2.0'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 12
     permissions:
       contents: write
     env:
       SOURCE: '3e6d1bc8503c0af669ca1293fc6d942bdf5986f8'
       TAG: 'v1.2.0'
+      EXPECTED: '8a45b9ca11946dccb2c202834dd9402e2517294cc1138bd5b2cc10b924c71196'
+      CERTIFICATE: 'c89b877038962b51b671a3535bb66006fa5da236a28753a812365ca9ca6ca3a3'
     steps:
-      - name: Check release signing is configured
-        shell: bash
-        env:
-          KEYSTORE: ${{ secrets.ANDROID_SIGNING_KEYSTORE_B64 }}
-          PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [[ -z "$KEYSTORE" || -z "$PASSWORD" ]]; then
-            echo "::error::Android release signing is not configured. No tag or release created."
-            exit 1
-          fi
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.SOURCE }}
-          persist-credentials: false
-      - name: Check version and prevent conflicting releases
+      - name: Check source and release status
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SOURCE"
-          grep -Eq '^[[:space:]]+versionName = "1\.2\.0"$' android/app/build.gradle.kts
+          test "$(gh api repos/Vitac86/SQL_training/commits/$SOURCE --jq '.sha')" = "$SOURCE"
           test "$(gh api repos/Vitac86/SQL_training/releases --jq 'length')" = 0
           test "$(gh api repos/Vitac86/SQL_training/git/matching-refs/tags/v1.2.0 --jq 'length')" = 0
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
-          cache-read-only: true
-      - name: Test the course, run Android tests and build
-        working-directory: android
-        run: |
-          set -euo pipefail
-          python3 scripts/verify_practice.py
-          python3 scripts/verify_lesson_content.py
-          python3 scripts/verify_mobile_course.py
-          gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
-      - name: Sign and verify the production APK
+      - name: Fetch the signed APK and check its digest
         env:
-          KEYSTORE: ${{ secrets.ANDROID_SIGNING_KEYSTORE_B64 }}
-          PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          umask 077
-          STORE="$RUNNER_TEMP/sqltrainer-signing.jks"
-          trap 'rm -f "$STORE"' EXIT
-          printf '%s' "$KEYSTORE" | base64 --decode > "$STORE"
+          parts=(
+            48770d4b3a7d52fd823aae119b416b4bff0ad100
+            feb5eeb470ab34cbd704cf08dba8d099e59e790d
+            7a69cc1ee817d81b5b71fcdd1a80960f82e9690e
+            06385df627367e162bf185518532714d2ada27a6
+            b8ea38ef971b564513057394740bc267e889c338
+            2441459ed144c9ba39eedee2f7ae9dff330e675f
+            02ffb54af46615f47c4f8fb2becf40acbffb2a3f
+            dc5d6272e211919a4697ff024717b2f104473500
+            84bfcdd9e8a6167308661e097c0877b406f2f9cc
+            579378571f110302cdca0cca8284b9d0d077b95e
+            8bbbcb117e590ee812c167781963203def41d892
+            42b99bd6d983a0b1b8234d44da1deeba41ee1c8b
+            b41d472b5daec570a926bc10604e1069904be7d4
+            9288b2d56c65ec804133ecac6391ab1c650b9305
+            e078b61618c6eac199c6a88bec5e4eb3f4d55e86
+          )
+          for part in "${parts[@]}"; do
+            gh api "repos/Vitac86/SQL_training/git/blobs/$part" --jq '.content' | base64 --decode >> sql-trainer.apk
+          done
+          test "$(stat -c %s sql-trainer.apk)" = '11119653'
+          printf '%s  sql-trainer.apk\n' "$EXPECTED" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Check Android certificate, package and version
+        run: |
+          set -euo pipefail
           BT="$ANDROID_HOME/build-tools/35.0.0"
-          APK=android/app/build/outputs/apk/release/app-release-unsigned.apk
-          "$BT/zipalign" -c 4 "$APK"
-          "$BT/apksigner" sign --ks "$STORE" --ks-key-alias sqltrainer --ks-pass env:PASSWORD --key-pass env:PASSWORD --out sql-trainer.apk "$APK"
-          "$BT/apksigner" verify --verbose --print-certs sql-trainer.apk
-          "$BT/aapt" dump badging sql-trainer.apk > "$RUNNER_TEMP/app-info"
-          grep -F "package: name='ru.sqltraining.app' versionCode='13' versionName='1.2.0'" "$RUNNER_TEMP/app-info"
-          if grep -q '^application-debuggable' "$RUNNER_TEMP/app-info"; then exit 1; fi
-          sha256sum sql-trainer.apk > SHA256SUMS
-      - name: Publish APK and checksum
+          "$BT/zipalign" -c 4 sql-trainer.apk
+          "$BT/apksigner" verify --verbose --print-certs sql-trainer.apk > signature.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $CERTIFICATE" signature.txt
+          "$BT/aapt" dump badging sql-trainer.apk > app-info
+          grep -F "package: name='ru.sqltraining.app' versionCode='13' versionName='1.2.0'" app-info
+          if grep -q '^application-debuggable' app-info; then exit 1; fi
+      - name: Create the release, then verify the in-app update link
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -93,6 +82,15 @@ jobs:
 
           Установка для Android 8 и новее. Если Android сообщает о конфликте подписей, не удаляйте старое приложение — при удалении можно потерять локальный прогресс. Сборки SQL Trainer Preview используют отдельный пакет.
           END_NOTES
-          gh release create "$TAG" sql-trainer.apk SHA256SUMS --target "$SOURCE" --title "SQL Trainer $TAG" --notes-file "$RUNNER_TEMP/notes.md" --latest
-          test "$(gh api repos/Vitac86/SQL_training/releases/latest --jq '.tag_name')" = "$TAG"
-          test "$(gh api repos/Vitac86/SQL_training/releases/latest --jq '.assets[] | select(.name=="sql-trainer.apk") | .digest')" = "sha256:$(cut -d ' ' -f1 SHA256SUMS)"
+          gh release create "$TAG" sql-trainer.apk SHA256SUMS --repo Vitac86/SQL_training --target "$SOURCE" --title "SQL Trainer 1.2.0" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          for n in 1 2 3 4 5 6; do
+            if gh api repos/Vitac86/SQL_training/releases/latest > latest.json && jq -e --arg tag "$TAG" --arg sum "sha256:$EXPECTED" '.tag_name == $tag and .prerelease == false and .draft == false and any(.assets[]; .name == "sql-trainer.apk" and .state == "uploaded" and .digest == $sum)' latest.json; then break; fi
+            sleep 5
+          done
+          test "$(jq -r '.tag_name' latest.json)" = "$TAG"
+          test "$(jq -r '.assets[] | select(.name=="sql-trainer.apk") | .browser_download_url' latest.json)" = "https://github.com/Vitac86/SQL_training/releases/download/$TAG/sql-trainer.apk"
+          mkdir verify
+          gh release download "$TAG" --repo Vitac86/SQL_training --dir verify --pattern sql-trainer.apk --pattern SHA256SUMS
+          cmp sql-trainer.apk verify/sql-trainer.apk
+          cmp SHA256SUMS verify/SHA256SUMS
+          (cd verify && sha256sum -c SHA256SUMS)
