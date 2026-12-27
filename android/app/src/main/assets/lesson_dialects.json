@@ -1,105 +1,105 @@
 {
   "version": 1,
-  "globalNotice": "SQL Server/SSMS — базовая среда десктопного курса. На телефоне выполняется SQLite, а не SQL Server. Адаптер поддерживает лишь ограниченные преобразования: TOP (n)→LIMIT n, удаление dbo., ISNULL→IFNULL, LEN→LENGTH, GETDATE/GETUTCDATE→datetime('now'), N'...'→'...', пропуск отдельных строк USE и GO. Не поддерживаются полноценные T-SQL процедуры, TRY/CATCH, уровни изоляции и строгая типизация SQL Server. Исходные примеры SSMS отмечены отдельно; запускай мобильный вариант.",
+  "globalNotice": "На телефоне запросы выполняет SQLite. Для компьютера показан вариант на T-SQL для SQL Server в SSMS. В выдержках из учебника номера уроков относятся к компьютерному курсу. Простые TOP (n) и dbo. приложение умеет преобразовать, но для сравнения запускай вариант своей платформы. Числа в разборе получены на исходных учебных данных.",
   "lessons": [
     {
       "id": 0,
-      "kind": "sqlite",
-      "kindLabel": "Другая реализация в SQLite",
-      "summary": "На телефоне база встроена в приложение. Вместо SQL Server + SSMS используется SQLite; команды USE, DB_NAME() и панель Object Explorer здесь не работают.",
-      "warning": "В Android открывай «Таблицы» и выполняй SELECT напрямую. Код T-SQL в подробных примерах — для SSMS.",
-      "serverSql": "",
-      "androidSql": ""
+      "kind": "same",
+      "kindLabel": "Общий синтаксис SQL",
+      "summary": "В телефоне база уже встроена. В компьютерном курсе сервер SQL Server хранит данные, а SSMS позволяет отправить ему запрос. Звёздочка значит «все столбцы» в обеих средах.",
+      "warning": "В SSMS сначала выбери базу TradingTraining. В мобильной версии подключаться к серверу не требуется.",
+      "serverSql": "SELECT *\nFROM dbo.instruments;",
+      "androidSql": "SELECT *\nFROM instruments;"
     },
     {
       "id": 1,
       "kind": "adapter",
-      "kindLabel": "Автоматическая адаптация T-SQL",
-      "summary": "SELECT, FROM и AS имеют тот же смысл. В SSMS имя таблицы обычно пишется dbo.instruments, на телефоне — instruments. Адаптер автоматически убирает dbo.",
-      "warning": "Переносим общий SQL, но полноценного SQL Server внутри приложения нет.",
-      "serverSql": "SELECT ticker,[name] FROM dbo.instruments;",
-      "androidSql": "SELECT ticker,name FROM instruments;"
+      "kindLabel": "Адаптация T-SQL",
+      "summary": "SELECT и FROM работают одинаково. На компьютере dbo обозначает схему, в которой находится таблица accounts. В мобильной базе достаточно короткого имени accounts.",
+      "warning": "Результат без явной сортировки может идти в разном порядке. Сверяй пары значений по номеру счёта.",
+      "serverSql": "SELECT account_id, account_name\nFROM dbo.accounts;",
+      "androidSql": "SELECT account_id, account_name\nFROM accounts;"
     },
     {
       "id": 2,
       "kind": "adapter",
       "kindLabel": "Автоматическая адаптация T-SQL",
-      "summary": "T-SQL: SELECT TOP (3) ... ORDER BY ...; SQLite: SELECT ... ORDER BY ... LIMIT 3. Приложение автоматически превращает TOP (n) в LIMIT n. В настоящем SQL Server LIMIT отсутствует.",
-      "warning": "Не вводи LIMIT в SSMS; там используй TOP (n). Без ORDER BY нельзя гарантировать, какие три строки вернутся.",
-      "serverSql": "SELECT TOP (3) trade_id,price FROM dbo.trades ORDER BY price DESC,trade_id;",
-      "androidSql": "SELECT trade_id,price FROM trades ORDER BY price DESC,trade_id LIMIT 3;"
+      "summary": "В SQL Server укажи TOP (3) сразу после SELECT. В SQLite напиши LIMIT 3 в конце. Для этого простого запроса приложение умеет заменить TOP на LIMIT.",
+      "warning": "Чтобы получить одинаковые три строки в обеих средах, задай однозначный порядок через ORDER BY. SQL Server не поддерживает LIMIT.",
+      "serverSql": "SELECT TOP (3) trade_id, price\nFROM dbo.trades\nORDER BY price DESC, trade_id;",
+      "androidSql": "SELECT trade_id, price\nFROM trades\nORDER BY price DESC, trade_id\nLIMIT 3;"
     },
     {
       "id": 3,
       "kind": "different",
       "kindLabel": "Поведение движков отличается",
-      "summary": "WHERE работает в обоих движках, но сравнение текста с учётом регистра различается. В нашей SQLite side='buy' не совпадёт с сохранённым 'BUY'; в SQL Server результат зависит от collation.",
-      "warning": "Проверяй данные через SELECT DISTINCT side FROM trades; не рассчитывай, что регистр игнорируется в любой базе.",
-      "serverSql": "",
-      "androidSql": ""
+      "summary": "WHERE отбирает строки в обеих средах. В учебной SQLite сравнение side = 'buy' не найдёт покупки, записанные как 'BUY'. В SQL Server учёт регистра зависит от правил сравнения текста.",
+      "warning": "Сначала проверь варианты написания через SELECT DISTINCT side FROM trades. Так легче отличить пустой результат от ошибки в условии.",
+      "serverSql": "SELECT TOP (3) trade_id, side, quantity\nFROM dbo.trades\nWHERE side = 'BUY'\nORDER BY trade_id;",
+      "androidSql": "SELECT trade_id, side, quantity\nFROM trades\nWHERE side = 'BUY'\nORDER BY trade_id\nLIMIT 3;"
     },
     {
       "id": 4,
       "kind": "different",
       "kindLabel": "Поведение движков отличается",
-      "summary": "AND, OR, IN, BETWEEN переносятся напрямую. LIKE может по-разному учитывать регистр: это зависит от collation SQL Server и настроек SQLite.",
-      "warning": "Скобки у сложных условий и проверка реальных значений важнее поверхностного совпадения синтаксиса.",
-      "serverSql": "",
-      "androidSql": ""
+      "summary": "Обе среды сначала вычисляют AND, затем OR. Скобки задают порядок явно. В списке IN текстовые варианты заключай в кавычки по отдельности, например IN ('BUY', 'SELL').",
+      "warning": "BETWEEN включает обе границы. Нижнюю ставь первой. При перестановке границ SQL не поменяет их местами автоматически.",
+      "serverSql": "SELECT TOP (3) trade_id, account_id, quantity\nFROM dbo.trades\nWHERE account_id IN (1, 2)\n  AND quantity BETWEEN 10 AND 100\nORDER BY trade_id;",
+      "androidSql": "SELECT trade_id, account_id, quantity\nFROM trades\nWHERE account_id IN (1, 2)\n  AND quantity BETWEEN 10 AND 100\nORDER BY trade_id\nLIMIT 3;"
     },
     {
       "id": 5,
       "kind": "same",
       "kindLabel": "Общий синтаксис SQL",
-      "summary": "NULL, IS NULL и IS NOT NULL есть в обоих движках. В текущей учебной схеме commission объявлен NOT NULL, поэтому пропущенных комиссий нет.",
-      "warning": "Ноль строк по IS NULL не является ошибкой запроса. Это означает, что данные удовлетворяют ограничению.",
-      "serverSql": "",
-      "androidSql": ""
+      "summary": "NULLIF, COALESCE и проверки IS NULL работают в SQL Server и SQLite. В этом примере делитель явно становится NULL, и результат деления также неизвестен.",
+      "warning": "Деление непосредственно на ноль может вызвать ошибку в SQL Server, хотя SQLite вернёт NULL. Явная проверка знаменателя делает намерение понятным.",
+      "serverSql": "SELECT NULLIF(0, 0) AS missing,\n       COALESCE(NULL, 0) AS shown,\n       10.0 / NULLIF(0, 0) AS ratio;",
+      "androidSql": "SELECT NULLIF(0, 0) AS missing,\n       COALESCE(NULL, 0) AS shown,\n       10.0 / NULLIF(0, 0) AS ratio;"
     },
     {
       "id": 6,
       "kind": "sqlite",
-      "kindLabel": "Другая реализация в SQLite",
-      "summary": "В SQL Server столбцы имеют строгие INT/BIGINT/DECIMAL(19,4)/DATE/NVARCHAR. На телефоне SQLite использует динамическую типизацию, NUMERIC и текстовые даты. typeof() — только SQLite; + для строк ведёт себя иначе.",
-      "warning": "Нельзя выдавать SQLite NUMERIC за эквивалент точной финансовой арифметики DECIMAL SQL Server.",
-      "serverSql": "SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='trades' AND COLUMN_NAME='price';",
-      "androidSql": "SELECT typeof(price) AS price_storage_type,price FROM trades LIMIT 5;"
+      "kindLabel": "Вариант для SQLite",
+      "summary": "SQLite через typeof показывает тип конкретного значения. В SQL Server у текстовой константы '12' будет тип varchar, который в примере проверяет SQL_VARIANT_PROPERTY. CAST есть в обеих средах.",
+      "warning": "В SQL Server попытка CAST('abc' AS int) завершится ошибкой. SQLite в этом случае вернёт 0. Для денежных расчётов не полагайся на точность real.",
+      "serverSql": "SELECT '12' AS code,\n       SQL_VARIANT_PROPERTY('12', 'BaseType') AS source_type,\n       CAST('12' AS INTEGER) + 1 AS next_id;",
+      "androidSql": "SELECT '12' AS code,\n       typeof('12') AS source_type,\n       CAST('12' AS INTEGER) + 1 AS next_id;"
     },
     {
       "id": 7,
       "kind": "different",
-      "kindLabel": "Поведение движков отличается",
-      "summary": "PRIMARY KEY обеспечивает уникальность в обоих движках. Однако INTEGER PRIMARY KEY в SQLite связано с rowid, а SQL Server INT PRIMARY KEY — иной механизм.",
-      "warning": "В SSMS исследуй Columns и Keys; на телефоне открой описание таблицы в приложении.",
-      "serverSql": "",
-      "androidSql": ""
+      "kindLabel": "Различия диалектов",
+      "summary": "Первичный ключ однозначно определяет запись в обеих схемах. В учебной SQLite trade_id объявлен INTEGER PRIMARY KEY. В SQL Server это поле типа INT с ограничением PRIMARY KEY.",
+      "warning": "Само слово id в имени ничего не гарантирует. Проверяй ключи в определении таблицы.",
+      "serverSql": "SELECT TOP (3) trade_id, account_id\nFROM dbo.trades\nWHERE account_id = 1\nORDER BY trade_id;",
+      "androidSql": "SELECT trade_id, account_id\nFROM trades\nWHERE account_id = 1\nORDER BY trade_id\nLIMIT 3;"
     },
     {
       "id": 8,
       "kind": "different",
       "kindLabel": "Поведение движков отличается",
-      "summary": "Составной PRIMARY KEY (price_date,instrument_id) имеет ту же логическую роль. Но SQLite требует включения внешних ключей (foreign_keys=ON); приложение включает их автоматически. SQL Server проверяет их сервером.",
-      "warning": "Уникальна комбинация двух полей, а не каждое поле отдельно.",
-      "serverSql": "",
-      "androidSql": ""
+      "summary": "В обеих схемах PRIMARY KEY (price_date, instrument_id) запрещает повтор одной пары. Связь с instruments задаёт отдельный FOREIGN KEY по instrument_id.",
+      "warning": "В SQLite проверку внешних ключей нужно включить для подключения. Приложение делает это автоматически.",
+      "serverSql": "SELECT TOP (4) price_date, instrument_id, close_price\nFROM dbo.daily_prices\nWHERE instrument_id IN (1, 2)\nORDER BY price_date, instrument_id;",
+      "androidSql": "SELECT price_date, instrument_id, close_price\nFROM daily_prices\nWHERE instrument_id IN (1, 2)\nORDER BY price_date, instrument_id\nLIMIT 4;"
     },
     {
       "id": 9,
-      "kind": "sqlite",
-      "kindLabel": "Другая реализация в SQLite",
-      "summary": "CREATE TABLE и CHECK имеют общий смысл, но SQL Server DDL с dbo, DECIMAL, NVARCHAR и именованными ограничениями нельзя считать готовым SQLite-скриптом. Для осмотра схемы в Android есть sqlite_master, в SQL Server — Object Explorer и системные каталоги.",
-      "warning": "DDL из десктопного урока помечено как пример для SSMS. На Android изменение таблиц влияет на локальную учебную базу.",
-      "serverSql": "SELECT name,definition FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID('dbo.trades');",
-      "androidSql": "SELECT sql FROM sqlite_master WHERE type='table' AND name='trades';"
+      "kind": "adapter",
+      "kindLabel": "Адаптация T-SQL",
+      "summary": "Запрос только рассчитывает пробные значения. В обеих учебных схемах столбец quantity обязателен и должен удовлетворять CHECK (quantity > 0). В SQL Server первые строки выбирает TOP, в SQLite — LIMIT.",
+      "warning": "Таблица sqlite_master существует только в SQLite. В SSMS для чтения определения таблицы используй команду создания скрипта, не выполняя его повторно.",
+      "serverSql": "SELECT TOP (3) trade_id, quantity,\n       quantity - 10 AS adjusted\nFROM dbo.trades\nWHERE quantity - 10 <= 0\nORDER BY trade_id;",
+      "androidSql": "SELECT trade_id, quantity,\n       quantity - 10 AS adjusted\nFROM trades\nWHERE quantity - 10 <= 0\nORDER BY trade_id\nLIMIT 3;"
     },
     {
       "id": 10,
       "kind": "different",
-      "kindLabel": "Поведение движков отличается",
-      "summary": "Агрегаты COUNT/SUM/AVG работают и там, и там, но итоговый числовой тип и точность зависят от движка. SQLite NUMERIC не гарантирует DECIMAL арифметику SQL Server.",
-      "warning": "В финансовых расчётах отдельно проверяй округление и смысл усреднения.",
-      "serverSql": "",
-      "androidSql": ""
+      "kindLabel": "Различия диалектов",
+      "summary": "COUNT, SUM, MIN, MAX и AVG есть в обеих средах. В SQLite AVG даёт дробное число, а SQL Server для целочисленного аргумента AVG может вернуть целочисленный результат.",
+      "warning": "Для дробного среднего по целым числам в SQL Server явно приведи аргумент к decimal с нужной точностью до вызова AVG.",
+      "serverSql": "SELECT COUNT(*) AS deals,\n       SUM(quantity) AS units,\n       MIN(price) AS cheapest,\n       MAX(price) AS highest\nFROM dbo.trades\nWHERE instrument_id = 1;",
+      "androidSql": "SELECT COUNT(*) AS deals,\n       SUM(quantity) AS units,\n       MIN(price) AS cheapest,\n       MAX(price) AS highest\nFROM trades\nWHERE instrument_id = 1;"
     },
     {
       "id": 11,
@@ -107,8 +107,8 @@
       "kindLabel": "Поведение движков отличается",
       "summary": "GROUP BY и HAVING есть в обоих диалектах. SQLite допускает некоторые несгруппированные поля SELECT, которые SQL Server обычно отклонит. Для переносимости включай неагрегированные колонки в GROUP BY.",
       "warning": "WHERE отбирает строки до подсчётов, HAVING — после группировки.",
-      "serverSql": "",
-      "androidSql": ""
+      "serverSql": "SELECT account_id, COUNT(*) AS buys\nFROM dbo.trades\nWHERE side = 'BUY'\nGROUP BY account_id\nHAVING COUNT(*) >= 20\nORDER BY account_id;",
+      "androidSql": "SELECT account_id, COUNT(*) AS buys\nFROM trades\nWHERE side = 'BUY'\nGROUP BY account_id\nHAVING COUNT(*) >= 20\nORDER BY account_id;"
     },
     {
       "id": 12,
@@ -116,8 +116,8 @@
       "kindLabel": "Автоматическая адаптация T-SQL",
       "summary": "JOIN и ON работают в обоих движках. Префикс dbo. из T-SQL наш тренажёр убирает автоматически при выполнении запроса.",
       "warning": "Соединения по неполному ключу могут размножать строки вне зависимости от движка.",
-      "serverSql": "",
-      "androidSql": ""
+      "serverSql": "SELECT TOP (3) t.trade_id, i.ticker, t.quantity\nFROM dbo.trades AS t\nJOIN dbo.instruments AS i\n  ON i.instrument_id = t.instrument_id\nORDER BY t.trade_id;",
+      "androidSql": "SELECT t.trade_id, i.ticker, t.quantity\nFROM trades AS t\nJOIN instruments AS i\n  ON i.instrument_id = t.instrument_id\nORDER BY t.trade_id\nLIMIT 3;"
     },
     {
       "id": 13,
@@ -125,17 +125,17 @@
       "kindLabel": "Общий синтаксис SQL",
       "summary": "LEFT JOIN и поиск отсутствующих совпадений имеют ту же SQL-логику. SQLite выполняет запрос локально, SQL Server — на сервере.",
       "warning": "COUNT(*) после LEFT JOIN может дать 1 при пустой правой части, поэтому используй COUNT(t.trade_id).",
-      "serverSql": "",
-      "androidSql": ""
+      "serverSql": "SELECT a.account_name, COUNT(t.trade_id) AS deals\nFROM dbo.accounts AS a\nLEFT JOIN dbo.trades AS t\n  ON t.account_id = a.account_id\nGROUP BY a.account_id, a.account_name\nORDER BY a.account_id;",
+      "androidSql": "SELECT a.account_name, COUNT(t.trade_id) AS deals\nFROM accounts AS a\nLEFT JOIN trades AS t\n  ON t.account_id = a.account_id\nGROUP BY a.account_id, a.account_name\nORDER BY a.account_id;"
     },
     {
       "id": 14,
       "kind": "same",
       "kindLabel": "Общий синтаксис SQL",
       "summary": "Подзапросы и EXISTS доступны и там, и там. Планы выполнения и правила некоторых типов могут различаться, но учебная логика совпадает.",
-      "warning": "Подзапросы с несколькими строками не следует использовать там, где ожидается одно скалярное значение.",
-      "serverSql": "",
-      "androidSql": ""
+      "warning": "Для скалярного подзапроса нужен один столбец и максимум одна строка. При нескольких строках SQL Server сообщит об ошибке, а SQLite возьмёт первую строку. Без ORDER BY выбор не гарантирован.",
+      "serverSql": "SELECT a.account_name\nFROM dbo.accounts AS a\nWHERE NOT EXISTS (\n    SELECT 1 FROM dbo.trades AS t\n    WHERE t.account_id = a.account_id\n);",
+      "androidSql": "SELECT a.account_name\nFROM accounts AS a\nWHERE NOT EXISTS (\n    SELECT 1 FROM trades AS t\n    WHERE t.account_id = a.account_id\n);"
     },
     {
       "id": 15,
@@ -143,44 +143,44 @@
       "kindLabel": "Поведение движков отличается",
       "summary": "CTE через WITH доступен в обоих движках. Отличаются способы оптимизации, а у рекурсивных CTE — детали синтаксиса и ограничения.",
       "warning": "CTE — шаг внутри одного запроса, а не сохраняемая таблица.",
-      "serverSql": "",
-      "androidSql": ""
+      "serverSql": "WITH fees AS (\n    SELECT account_id, SUM(commission) AS total\n    FROM dbo.trades GROUP BY account_id\n)\nSELECT account_id, ROUND(total, 2) AS total_fee\nFROM fees\nWHERE total > 8000\nORDER BY total DESC, account_id;",
+      "androidSql": "WITH fees AS (\n    SELECT account_id, SUM(commission) AS total\n    FROM trades GROUP BY account_id\n)\nSELECT account_id, ROUND(total, 2) AS total_fee\nFROM fees\nWHERE total > 8000\nORDER BY total DESC, account_id;"
     },
     {
       "id": 16,
       "kind": "same",
       "kindLabel": "Общий синтаксис SQL",
-      "summary": "CASE WHEN THEN ELSE END доступен и в SQL Server, и в SQLite. Тип итогового значения может преобразовываться по разным правилам.",
-      "warning": "В SELECT CASE не меняет данные таблицы. ELSE защищает от непредусмотренных значений.",
-      "serverSql": "",
-      "androidSql": ""
+      "summary": "В SQL Server и SQLite CASE вычисляет одно значение на строку. Условия WHEN проверяются по порядку. Старайся возвращать один тип во всех ветвях, например только числа.",
+      "warning": "Если ни одно условие не выполнено и ELSE пропущен, получится NULL. Вложенный в SELECT оператор CASE не изменяет таблицу.",
+      "serverSql": "SELECT account_id,\n       SUM(CASE WHEN side = 'BUY'\n                THEN 1 ELSE 0 END) AS buys,\n       COUNT(*) AS deals\nFROM dbo.trades\nGROUP BY account_id\nORDER BY account_id;",
+      "androidSql": "SELECT account_id,\n       SUM(CASE WHEN side = 'BUY'\n                THEN 1 ELSE 0 END) AS buys,\n       COUNT(*) AS deals\nFROM trades\nGROUP BY account_id\nORDER BY account_id;"
     },
     {
       "id": 17,
-      "kind": "sqlite",
-      "kindLabel": "Другая реализация в SQLite",
-      "summary": "В SQL Server trade_date имеет тип DATE, есть DATEADD, DATEDIFF и CONVERT. В Android учебные даты хранятся как текст YYYY-MM-DD. SQLite использует date()/strftime() и строковые сравнения в ISO-формате; это не та же система типов.",
-      "warning": "Приложение не переписывает SQL Server DATEADD/DATEDIFF автоматически. Следи за форматом, часовыми поясами и границами интервалов.",
-      "serverSql": "SELECT DATEADD(day,1,CAST('2024-01-09' AS date)) AS next_date;",
-      "androidSql": "SELECT date('2024-01-09','+1 day') AS next_date;"
+      "kind": "different",
+      "kindLabel": "Различия диалектов",
+      "summary": "В SQLite функция strftime извлекает год и месяц из текста. В SQL Server поле уже имеет тип date, а CONVERT(char(7), trade_date, 126) оставляет первые семь знаков представления ISO.",
+      "warning": "Не путай %m для месяца и %M для минут в SQLite. Функцию CONVERT из SQL Server приложение не преобразует.",
+      "serverSql": "SELECT CONVERT(char(7), trade_date, 126) AS month_id,\n       COUNT(*) AS deals\nFROM dbo.trades\nWHERE trade_date >= '2024-01-01'\n  AND trade_date < '2024-02-01'\nGROUP BY CONVERT(char(7), trade_date, 126);",
+      "androidSql": "SELECT strftime('%Y-%m', trade_date) AS month_id,\n       COUNT(*) AS deals\nFROM trades\nWHERE trade_date >= '2024-01-01'\n  AND trade_date < '2024-02-01'\nGROUP BY strftime('%Y-%m', trade_date);"
     },
     {
       "id": 18,
       "kind": "different",
-      "kindLabel": "Поведение движков отличается",
-      "summary": "Оконные ROW_NUMBER/OVER появились в SQLite 3.25.0. Системная версия SQLite на старом Android может быть ниже, даже если SQL правильный. В SQL Server эти функции доступны на сервере.",
-      "warning": "При ошибке из-за версии движка нужно обновить Android или выполнять пример в SSMS; адаптер не эмулирует оконные функции.",
-      "serverSql": "",
-      "androidSql": ""
+      "kindLabel": "Различия диалектов",
+      "summary": "Для оконных функций нужна SQLite 3.25 или новее. В T-SQL первые пять строк выбирает TOP (5), в SQLite — LIMIT 5. В обоих случаях нумерацию задаёт порядок внутри OVER.",
+      "warning": "Для отбора первых строк по группам сначала рассчитай номер в CTE, затем задай условие во внешнем SELECT.",
+      "serverSql": "SELECT TOP (5) trade_id, account_id,\n       ROW_NUMBER() OVER (\n           PARTITION BY account_id\n           ORDER BY trade_date, trade_id\n       ) AS rn\nFROM dbo.trades\nORDER BY trade_date, trade_id;",
+      "androidSql": "SELECT trade_id, account_id,\n       ROW_NUMBER() OVER (\n           PARTITION BY account_id\n           ORDER BY trade_date, trade_id\n       ) AS rn\nFROM trades\nORDER BY trade_date, trade_id\nLIMIT 5;"
     },
     {
       "id": 19,
       "kind": "different",
-      "kindLabel": "Поведение движков отличается",
-      "summary": "LAG/LEAD и оконные SUM работают в SQLite 3.25.0+, но могут отсутствовать на старых Android. Функции не преобразуются в альтернативные алгоритмы — приложение передаёт их SQLite.",
-      "warning": "Предыдущее наблюдение не обязательно соответствует предыдущему календарному дню.",
-      "serverSql": "",
-      "androidSql": ""
+      "kindLabel": "Различия диалектов",
+      "summary": "LAG, LEAD и оконные расчёты доступны в SQLite 3.25 и новее. Пример с явной рамкой ROWS применим также в SQL Server. В расчёте используются строки в порядке номеров сделок.",
+      "warning": "Рамка в пять строк не равна пяти календарным дням. Для нескольких инструментов разделяй ряды в PARTITION BY.",
+      "serverSql": "SELECT TOP (3) trade_id, quantity,\n       LAG(quantity) OVER (ORDER BY trade_id) AS prev_qty,\n       SUM(quantity) OVER (\n           ORDER BY trade_id\n           ROWS BETWEEN UNBOUNDED PRECEDING\n                    AND CURRENT ROW\n       ) AS units_so_far\nFROM dbo.trades\nWHERE instrument_id = 1\nORDER BY trade_id;",
+      "androidSql": "SELECT trade_id, quantity,\n       LAG(quantity) OVER (ORDER BY trade_id) AS prev_qty,\n       SUM(quantity) OVER (\n           ORDER BY trade_id\n           ROWS BETWEEN UNBOUNDED PRECEDING\n                    AND CURRENT ROW\n       ) AS units_so_far\nFROM trades\nWHERE instrument_id = 1\nORDER BY trade_id\nLIMIT 3;"
     },
     {
       "id": 20,
@@ -188,8 +188,8 @@
       "kindLabel": "Поведение движков отличается",
       "summary": "UNION/UNION ALL есть в обоих движках. Правила совместимости типов и отдельных ORDER BY могут различаться. Это дополнительная тема мобильной программы, не отдельный урок десктопного курса.",
       "warning": "UNION убирает дубли; UNION ALL сохраняет их. JOIN здесь не нужен.",
-      "serverSql": "",
-      "androidSql": ""
+      "serverSql": "SELECT account_id FROM dbo.trades WHERE trade_id = 1\nUNION ALL\nSELECT account_id FROM dbo.trades WHERE trade_id = 2\nUNION ALL\nSELECT account_id FROM dbo.trades WHERE trade_id = 1\nORDER BY account_id;",
+      "androidSql": "SELECT account_id FROM trades WHERE trade_id = 1\nUNION ALL\nSELECT account_id FROM trades WHERE trade_id = 2\nUNION ALL\nSELECT account_id FROM trades WHERE trade_id = 1\nORDER BY account_id;"
     },
     {
       "id": 21,
@@ -222,19 +222,19 @@
       "id": 24,
       "kind": "same",
       "kindLabel": "Общий синтаксис SQL",
-      "summary": "JOIN+GROUP BY общие для обоих движков. Сходство SQL-синтаксиса не доказывает корректность бизнес-логики отчёта: проверь кратность связей и «зерно» результата.",
+      "summary": "В SQLite и SQL Server можно сначала сгруппировать сделки по счёту, затем присоединить итог к справочнику. В обоих случаях проверяй, что каждый счёт представлен ровно один раз.",
       "warning": "Одна строка отчёта должна описывать ровно один заранее определённый объект или период.",
-      "serverSql": "",
-      "androidSql": ""
+      "serverSql": "WITH activity AS (\n    SELECT account_id, COUNT(*) AS deals\n    FROM dbo.trades GROUP BY account_id\n)\nSELECT a.account_name, COALESCE(x.deals, 0) AS deals\nFROM dbo.accounts AS a\nLEFT JOIN activity AS x ON x.account_id = a.account_id\nORDER BY deals DESC, a.account_id;",
+      "androidSql": "WITH activity AS (\n    SELECT account_id, COUNT(*) AS deals\n    FROM trades GROUP BY account_id\n)\nSELECT a.account_name, COALESCE(x.deals, 0) AS deals\nFROM accounts AS a\nLEFT JOIN activity AS x ON x.account_id = a.account_id\nORDER BY deals DESC, a.account_id;"
     },
     {
       "id": 25,
       "kind": "different",
       "kindLabel": "Поведение движков отличается",
       "summary": "quantity*price — условная стоимость. Для настоящего рублёвого оборота необходимы спецификация, валюта, номинал, лотность и множитель инструмента. SQLite NUMERIC отличается от DECIMAL SQL Server.",
-      "warning": "Не складывай условные величины разных видов активов в общий оборот RUB.",
-      "serverSql": "",
-      "androidSql": ""
+      "warning": "Акции в этом примере котируются в RUB. Для нового набора проверь валюту и единицу количества. Одно имя столбца turnover_rub валюту не меняет.",
+      "serverSql": "SELECT TOP (3) i.ticker,\n       ROUND(SUM(t.quantity * t.price), 2) AS gross\nFROM dbo.instruments AS i\nJOIN dbo.trades AS t ON t.instrument_id = i.instrument_id\nWHERE i.asset_class = 'equity'\nGROUP BY i.instrument_id, i.ticker\nORDER BY gross DESC, i.ticker;",
+      "androidSql": "SELECT i.ticker,\n       ROUND(SUM(t.quantity * t.price), 2) AS gross\nFROM instruments AS i\nJOIN trades AS t ON t.instrument_id = i.instrument_id\nWHERE i.asset_class = 'equity'\nGROUP BY i.instrument_id, i.ticker\nORDER BY gross DESC, i.ticker\nLIMIT 3;"
     },
     {
       "id": 26,
@@ -242,53 +242,179 @@
       "kindLabel": "Поведение движков отличается",
       "summary": "BUY со знаком минус и SELL со знаком плюс для потока — учебная договорённость. Для позиций требуются начальные остатки, движения и корпоративные действия; для денег — валюта, комиссии и НКД.",
       "warning": "Это не расчёт депозитарного остатка или окончательной суммы расчёта.",
-      "serverSql": "",
-      "androidSql": ""
+      "serverSql": "SELECT account_id,\n       SUM(CASE WHEN side = 'BUY' THEN quantity\n                ELSE -quantity END) AS delta_qty,\n       ROUND(SUM(CASE WHEN side = 'BUY'\n                 THEN -price * quantity\n                 ELSE price * quantity END), 2) AS cash\nFROM dbo.trades\nWHERE instrument_id = 1\nGROUP BY account_id\nORDER BY account_id;",
+      "androidSql": "SELECT account_id,\n       SUM(CASE WHEN side = 'BUY' THEN quantity\n                ELSE -quantity END) AS delta_qty,\n       ROUND(SUM(CASE WHEN side = 'BUY'\n                 THEN -price * quantity\n                 ELSE price * quantity END), 2) AS cash\nFROM trades\nWHERE instrument_id = 1\nGROUP BY account_id\nORDER BY account_id;"
     },
     {
       "id": 27,
       "kind": "different",
       "kindLabel": "Поведение движков отличается",
       "summary": "AVG(price) и взвешенная цена по объёму различаются. И SQLite, и SQL Server могут вычислять обе, но по-разному обрабатывают дробные числа и округление.",
-      "warning": "Для VWAP выбирай один инструмент и дели через NULLIF(SUM(quantity),0).",
-      "serverSql": "",
-      "androidSql": ""
+      "warning": "В примере участвуют только сделки из нашего журнала. Для рыночной VWAP понадобились бы сделки всего выбранного рынка за тот же интервал. При нулевом объёме цена не определена.",
+      "serverSql": "SELECT ROUND(AVG(price), 2) AS simple_avg,\n       ROUND(1.0 * SUM(price * quantity)\n             / NULLIF(SUM(quantity), 0), 2) AS vwap\nFROM dbo.trades\nWHERE instrument_id = 1;",
+      "androidSql": "SELECT ROUND(AVG(price), 2) AS simple_avg,\n       ROUND(1.0 * SUM(price * quantity)\n             / NULLIF(SUM(quantity), 0), 2) AS vwap\nFROM trades\nWHERE instrument_id = 1;"
     },
     {
       "id": 28,
       "kind": "different",
-      "kindLabel": "Поведение движков отличается",
-      "summary": "LAG(close_price) требует PARTITION BY instrument_id, иначе можно взять цену другого инструмента. Даты на телефоне текстовые ISO, а в SQL Server — DATE; на старом Android версия SQLite может не поддерживать LAG.",
-      "warning": "Пропущенный календарный день — не обязательно пропущенная цена: это может быть выходной.",
-      "serverSql": "",
-      "androidSql": ""
+      "kindLabel": "Различия диалектов",
+      "summary": "В SQLite 3.25 и новее и в SQL Server LAG ищет предыдущее наблюдение согласно ORDER BY внутри OVER. Даты в SQLite хранятся как текст YYYY-MM-DD, на сервере — как date.",
+      "warning": "Здесь рассчитывается изменение цены закрытия между наблюдениями. Для общей доходности вложения пришлось бы также учесть выплаты и другие движения.",
+      "serverSql": "WITH series AS (\n    SELECT instrument_id, price_date, close_price,\n           LAG(close_price) OVER (\n               PARTITION BY instrument_id ORDER BY price_date\n           ) AS prev\n    FROM dbo.daily_prices\n)\nSELECT TOP (3) price_date, close_price, prev,\n       ROUND(100.0 * (close_price - prev)\n             / NULLIF(prev, 0), 2) AS change_pct\nFROM series WHERE instrument_id = 1\nORDER BY price_date;",
+      "androidSql": "WITH series AS (\n    SELECT instrument_id, price_date, close_price,\n           LAG(close_price) OVER (\n               PARTITION BY instrument_id ORDER BY price_date\n           ) AS prev\n    FROM daily_prices\n)\nSELECT price_date, close_price, prev,\n       ROUND(100.0 * (close_price - prev)\n             / NULLIF(prev, 0), 2) AS change_pct\nFROM series WHERE instrument_id = 1\nORDER BY price_date\nLIMIT 3;"
     },
     {
       "id": 29,
       "kind": "different",
       "kindLabel": "Поведение движков отличается",
-      "summary": "bid_ask_spread_bps — дневной синтетический показатель, а не спред именно в момент исполнения. JOIN со сделками должен учитывать и инструмент, и дату.",
-      "warning": "1 bps=0,01%; не приравнивай дневной спред к фактической стоимости исполнения.",
-      "serverSql": "",
-      "androidSql": ""
+      "summary": "В обоих диалектах AVG пропускает NULL. Проверь заполненность столбца через COUNT(l.bid_ask_spread_bps). COUNT(*) считает и строки с пропущенным показателем.",
+      "warning": "В учебной базе спред уже выражен в базисных пунктах. Один пункт соответствует доле 0,0001, то есть 0,01%. Дневное наблюдение не даёт точной цены исполнения сделки.",
+      "serverSql": "SELECT TOP (3) i.ticker, COUNT(*) AS days_count,\n       ROUND(AVG(l.bid_ask_spread_bps), 2) AS avg_bps\nFROM dbo.liquidity AS l\nJOIN dbo.instruments AS i ON i.instrument_id = l.instrument_id\nGROUP BY i.instrument_id, i.ticker\nORDER BY avg_bps, i.ticker;",
+      "androidSql": "SELECT i.ticker, COUNT(*) AS days_count,\n       ROUND(AVG(l.bid_ask_spread_bps), 2) AS avg_bps\nFROM liquidity AS l\nJOIN instruments AS i ON i.instrument_id = l.instrument_id\nGROUP BY i.instrument_id, i.ticker\nORDER BY avg_bps, i.ticker\nLIMIT 3;"
     },
     {
       "id": 30,
       "kind": "different",
       "kindLabel": "Поведение движков отличается",
-      "summary": "Комиссия в bps = 10000×fees/turnover, если числитель и знаменатель совместимы по валюте и правилам расчёта. Цена облигаций может быть процентом номинала, есть НКД, у срочных инструментов множитель.",
+      "summary": "Для перевода доли в базисные пункты умножай на 10 000. В SQLite и SQL Server начни выражение с 10000.0, чтобы сохранить дробную часть при делении целых чисел.",
       "warning": "Избегай общего SUM(quantity*price) по разнородным инструментам без экономической нормализации.",
-      "serverSql": "",
-      "androidSql": ""
+      "serverSql": "SELECT account_id,\n       ROUND(10000.0 * SUM(commission)\n             / NULLIF(SUM(quantity * price), 0), 2) AS fee_bps\nFROM dbo.trades\nWHERE instrument_id = 1\nGROUP BY account_id\nORDER BY account_id;",
+      "androidSql": "SELECT account_id,\n       ROUND(10000.0 * SUM(commission)\n             / NULLIF(SUM(quantity * price), 0), 2) AS fee_bps\nFROM trades\nWHERE instrument_id = 1\nGROUP BY account_id\nORDER BY account_id;"
     },
     {
       "id": 31,
       "kind": "different",
       "kindLabel": "Поведение движков отличается",
-      "summary": "Дневной GROUP BY account_id,trade_date имеет ту же учебную структуру. Но в Android даты хранятся как ISO-текст, а в SQL Server — DATE; обработка таймзон и времени требует иных типов и функций.",
+      "summary": "Группировка по account_id и trade_date работает в обоих диалектах. Здесь в SQLite дата хранится как текст YYYY-MM-DD, в SQL Server — как DATE. Если в журнале есть и время, сначала определи дату в нужном часовом поясе.",
       "warning": "Одну строку результата определяй как один счёт за один день.",
-      "serverSql": "",
-      "androidSql": ""
+      "serverSql": "SELECT TOP (3) account_id, trade_date,\n       COUNT(*) AS deals,\n       ROUND(SUM(commission), 2) AS fees\nFROM dbo.trades\nGROUP BY account_id, trade_date\nORDER BY trade_date, account_id;",
+      "androidSql": "SELECT account_id, trade_date,\n       COUNT(*) AS deals,\n       ROUND(SUM(commission), 2) AS fees\nFROM trades\nGROUP BY account_id, trade_date\nORDER BY trade_date, account_id\nLIMIT 3;"
+    },
+    {
+      "id": 32,
+      "androidSql": "SELECT 2 * 10 AS cost,\n       5 / 2 AS whole,\n       ROUND(5.0 / 2, 1) AS share;",
+      "serverSql": "SELECT 2 * 10 AS cost,\n       5 / 2 AS whole,\n       ROUND(5.0 / 2, 1) AS share;",
+      "kind": "different",
+      "kindLabel": "Различия диалектов",
+      "summary": "В обеих средах AS задаёт имя результата. При делении целых чисел дробная часть теряется. Число 5.0 в SQL Server имеет тип decimal, а в SQLite хранится как real.",
+      "warning": "ROUND округляет значение, но не гарантирует определённое число видимых нулей после точки. Проверяй точность до округления."
+    },
+    {
+      "id": 33,
+      "androidSql": "SELECT ticker, LENGTH(ticker) AS len_code,\n       SUBSTR(ticker, 1, 2) AS prefix\nFROM instruments\nWHERE ticker LIKE 'S%'\nORDER BY ticker;",
+      "serverSql": "SELECT ticker, LEN(ticker) AS len_code,\n       SUBSTRING(ticker, 1, 2) AS prefix\nFROM dbo.instruments\nWHERE ticker LIKE 'S%'\nORDER BY ticker;",
+      "kind": "different",
+      "kindLabel": "Различия диалектов",
+      "summary": "В SQLite используются LENGTH и SUBSTR, в T-SQL — LEN и SUBSTRING. Для объединения текста в SQL Server удобно использовать CONCAT, например CONCAT(ticker, '-RU').",
+      "warning": "LEN в SQL Server пропускает пробелы в конце строки. LENGTH в SQLite их считает. Встроенная UPPER в обычной SQLite преобразует латинские буквы a–z. На кириллице этот приём не сработает."
+    },
+    {
+      "id": 34,
+      "androidSql": "SELECT t.trade_id, t.price, p.close_price\nFROM trades AS t\nJOIN daily_prices AS p\n  ON p.instrument_id = t.instrument_id\n AND p.price_date = t.trade_date\nORDER BY t.trade_id\nLIMIT 3;",
+      "serverSql": "SELECT TOP (3) t.trade_id, t.price, p.close_price\nFROM dbo.trades AS t\nJOIN dbo.daily_prices AS p\n  ON p.instrument_id = t.instrument_id\n AND p.price_date = t.trade_date\nORDER BY t.trade_id;",
+      "kind": "adapter",
+      "kindLabel": "Адаптация T-SQL",
+      "summary": "Оба движка позволяют связать таблицы по нескольким полям через AND в ON. В SQL Server сравниваются две даты типа date, в SQLite — две одинаково оформленные текстовые даты.",
+      "warning": "Если со временем в источнике появятся часы и минуты, сравнение точного времени с датой не найдёт большинство пар. Сначала согласуй формат и часовой пояс."
+    },
+    {
+      "id": 35,
+      "androidSql": "SELECT instrument_id FROM instruments\nEXCEPT\nSELECT instrument_id FROM trades\nORDER BY instrument_id;",
+      "serverSql": "SELECT instrument_id FROM dbo.instruments\nEXCEPT\nSELECT instrument_id FROM dbo.trades\nORDER BY instrument_id;",
+      "kind": "same",
+      "kindLabel": "Общий синтаксис SQL",
+      "summary": "INTERSECT и EXCEPT без ALL есть в обеих средах. Для сравнения строк оба оператора считают соответствующие NULL совпадающими, хотя обычное сравнение через = так не работает.",
+      "warning": "При смешивании нескольких операций приоритеты в SQL Server и SQLite различаются. Выдели промежуточный результат в CTE и задай порядок явно."
+    },
+    {
+      "id": 36,
+      "androidSql": "WITH RECURSIVE days(d) AS (\n  SELECT '2024-01-12'\n  UNION ALL\n  SELECT date(d, '+1 day') FROM days\n  WHERE d < '2024-01-15'\n)\nSELECT d, COUNT(t.trade_id) AS n\nFROM days\nLEFT JOIN trades t ON t.trade_date = d\nGROUP BY d\nORDER BY d;",
+      "serverSql": ";WITH days(d) AS (\n  SELECT CAST('20240112' AS date)\n  UNION ALL\n  SELECT DATEADD(day, 1, d) FROM days\n  WHERE d < '20240115'\n)\nSELECT d, COUNT(t.trade_id) AS n\nFROM days LEFT JOIN dbo.trades t ON t.trade_date = d\nGROUP BY d ORDER BY d;",
+      "summary": "В SQLite укажи WITH RECURSIVE и сдвиг date(d, …). В SQL Server достаточно WITH, а за прибавление дня отвечает DATEADD.",
+      "warning": "В SQL Server по умолчанию разрешено 100 уровней рекурсии. Для длинного периода удобно использовать готовую таблицу календаря.",
+      "kind": "different",
+      "kindLabel": "Сравнение SQLite и T-SQL"
+    },
+    {
+      "id": 37,
+      "androidSql": "SELECT price_date, close_price,\n  ROUND(AVG(close_price) OVER (\n    ORDER BY price_date\n    ROWS BETWEEN 2 PRECEDING AND CURRENT ROW\n  ), 2) AS ma3\nFROM daily_prices\nWHERE instrument_id = 1\nORDER BY price_date LIMIT 5;",
+      "serverSql": "SELECT TOP (5) price_date, close_price,\n  ROUND(AVG(close_price) OVER (\n    ORDER BY price_date\n    ROWS BETWEEN 2 PRECEDING AND CURRENT ROW\n  ), 2) AS ma3\nFROM dbo.daily_prices\nWHERE instrument_id = 1\nORDER BY price_date;",
+      "summary": "В обоих диалектах можно явно задать ROWS BETWEEN. Первые пять строк в T-SQL выбирает TOP (5), а мобильный запрос завершается LIMIT 5.",
+      "warning": "Для оконных функций нужна SQLite 3.25 или новее. При совпадении дат добавь в сортировку уникальный ключ строки.",
+      "kind": "different",
+      "kindLabel": "Сравнение SQLite и T-SQL"
+    },
+    {
+      "id": 38,
+      "androidSql": "WITH active AS (\n  SELECT DISTINCT trade_date AS d\n  FROM trades WHERE account_id = 1\n), marked AS (\n  SELECT d, julianday(d) -\n    ROW_NUMBER() OVER (ORDER BY d) AS grp\n  FROM active\n)\nSELECT MIN(d) AS start_day, MAX(d) AS end_day,\n       COUNT(*) AS days\nFROM marked GROUP BY grp ORDER BY start_day;",
+      "serverSql": ";WITH active AS (\n  SELECT DISTINCT trade_date AS d\n  FROM dbo.trades WHERE account_id = 1\n), marked AS (\n  SELECT d, DATEDIFF(day, '20000101', d) -\n    ROW_NUMBER() OVER (ORDER BY d) AS grp\n  FROM active\n)\nSELECT MIN(d) AS start_day, MAX(d) AS end_day,\n       COUNT(*) AS days\nFROM marked GROUP BY grp ORDER BY start_day;",
+      "summary": "SQLite считает дни функцией julianday. На SQL Server DATEDIFF возвращает разницу в днях от выбранной начальной даты. Ключи могут отличаться, сами серии совпадут.",
+      "warning": "Оконные функции требуют SQLite 3.25+. Обязательно устрани повторы дат перед нумерацией, иначе группа может распасться посередине.",
+      "kind": "different",
+      "kindLabel": "Сравнение SQLite и T-SQL"
+    },
+    {
+      "id": 39,
+      "androidSql": "WITH positions AS (\n  SELECT t.account_id, i.instrument_id, i.ticker,\n    SUM(CASE WHEN t.side = 'BUY'\n        THEN t.quantity ELSE -t.quantity END) AS qty\n  FROM trades t JOIN instruments i\n    ON i.instrument_id = t.instrument_id\n  WHERE i.asset_class = 'equity' AND i.currency = 'RUB'\n    AND t.trade_date < '2024-02-01'\n  GROUP BY t.account_id, i.instrument_id, i.ticker\n)\nSELECT ticker, qty FROM positions\nWHERE account_id = 1 AND qty <> 0\nORDER BY ticker;",
+      "serverSql": ";WITH positions AS (\n  SELECT t.account_id, i.instrument_id, i.ticker,\n    SUM(CASE WHEN t.side = 'BUY'\n        THEN t.quantity ELSE -t.quantity END) AS qty\n  FROM dbo.trades t JOIN dbo.instruments i\n    ON i.instrument_id = t.instrument_id\n  WHERE i.asset_class = 'equity' AND i.currency = 'RUB'\n    AND t.trade_date < '20240201'\n  GROUP BY t.account_id, i.instrument_id, i.ticker\n)\nSELECT ticker, qty FROM positions\nWHERE account_id = 1 AND qty <> 0\nORDER BY ticker;",
+      "summary": "В обоих вариантах сначала рассчитывается количество по каждой паре счёт–акция. На SQL Server для денежной оценки используй подходящий DECIMAL.",
+      "warning": "Учебная модель предполагает нулевые начальные остатки. Она не учитывает лоты, корпоративные действия и перенос позиций из других систем.",
+      "kind": "different",
+      "kindLabel": "Сравнение SQLite и T-SQL"
+    },
+    {
+      "id": 40,
+      "kind": "different",
+      "kindLabel": "Два варианта запроса",
+      "summary": "В SQL Server и SQLite для дробного результата один из аргументов деления должен иметь дробный тип. В T-SQL здесь использован множитель 1.0.",
+      "warning": "Метка B имеет смысл только при указанной общей границе. Если убрать WHERE, в B попадут и более поздние даты.",
+      "serverSql": ";WITH sample AS (\n  SELECT account_id,\n    CASE\n      WHEN trade_date < '20240123'\n      THEN 'A' ELSE 'B'\n    END AS period_id\n  FROM dbo.trades\n  WHERE trade_date >= '20240109'\n    AND trade_date < '20240206'\n)\nSELECT period_id,\n  COUNT(*) AS deals,\n  COUNT(DISTINCT account_id)\n    AS active,\n  ROUND(1.0 * COUNT(*) /\n    NULLIF(COUNT(DISTINCT\n      account_id), 0), 2)\n    AS intensity\nFROM sample\nGROUP BY period_id\nORDER BY period_id;",
+      "androidSql": "WITH sample AS (\n  SELECT account_id,\n    CASE\n      WHEN trade_date < '2024-01-23'\n      THEN 'A' ELSE 'B'\n    END AS period_id\n  FROM trades\n  WHERE trade_date >= '2024-01-09'\n    AND trade_date < '2024-02-06'\n)\nSELECT period_id,\n  COUNT(*) AS deals,\n  COUNT(DISTINCT account_id)\n    AS active,\n  ROUND(1.0 * COUNT(*) /\n    NULLIF(COUNT(DISTINCT\n      account_id), 0), 2)\n    AS intensity\nFROM sample\nGROUP BY period_id\nORDER BY period_id;"
+    },
+    {
+      "id": 41,
+      "kind": "different",
+      "kindLabel": "Два варианта запроса",
+      "summary": "В обеих системах COUNT(DISTINCT ...) считает разные непустые значения. В варианте SSMS перед русскими подписями добавлена N для строк Unicode.",
+      "warning": "UNION ALL сохраняет результаты трёх проверок. Итоговый ORDER BY относится ко всей выдаче, сортировать отдельные блоки не требуется.",
+      "serverSql": "SELECT N'1. Журнал' AS source,\n       COUNT(*) AS row_count,\n  COUNT(DISTINCT trade_id) AS ids\nFROM dbo.trades\nUNION ALL\nSELECT N'2. Только ID', COUNT(*),\n       COUNT(DISTINCT t.trade_id)\nFROM dbo.trades t JOIN dbo.daily_prices p\n  ON p.instrument_id=t.instrument_id\nUNION ALL\nSELECT N'3. ID и дата', COUNT(*),\n       COUNT(DISTINCT t.trade_id)\nFROM dbo.trades t\nLEFT JOIN dbo.daily_prices p\n  ON p.instrument_id=t.instrument_id\n AND p.price_date = t.trade_date\nORDER BY source;",
+      "androidSql": "SELECT '1. Журнал' AS source,\n       COUNT(*) AS row_count,\n  COUNT(DISTINCT trade_id) AS ids\nFROM trades\nUNION ALL\nSELECT '2. Только ID', COUNT(*),\n       COUNT(DISTINCT t.trade_id)\nFROM trades t JOIN daily_prices p\n  ON p.instrument_id=t.instrument_id\nUNION ALL\nSELECT '3. ID и дата', COUNT(*),\n       COUNT(DISTINCT t.trade_id)\nFROM trades t\nLEFT JOIN daily_prices p\n  ON p.instrument_id=t.instrument_id\n AND p.price_date = t.trade_date\nORDER BY source;"
+    },
+    {
+      "id": 42,
+      "kind": "different",
+      "kindLabel": "Два варианта запроса",
+      "summary": "В SQLite и T-SQL целочисленное деление индексов здесь намеренно отбрасывает остаток. В SQL Server поле commission имеет тип DECIMAL.",
+      "warning": "Для расчёта центральных позиций не заменяй 2 на 2.0. При чётном числе наблюдений нужно усреднить ровно две соседние строки.",
+      "serverSql": ";WITH ranked AS (\n  SELECT side, commission,\n    ROW_NUMBER() OVER (\n      PARTITION BY side\n      ORDER BY commission, trade_id\n    ) AS rn,\n    COUNT(*) OVER (\n      PARTITION BY side) AS n\n  FROM dbo.trades\n)\nSELECT side,\n  ROUND(AVG(commission), 2)\n    AS mean_fee,\n  ROUND(AVG(CASE WHEN rn IN\n      ((n+1)/2, (n+2)/2)\n      THEN commission END), 3)\n    AS median_fee\nFROM ranked\nGROUP BY side\nORDER BY side;",
+      "androidSql": "WITH ranked AS (\n  SELECT side, commission,\n    ROW_NUMBER() OVER (\n      PARTITION BY side\n      ORDER BY commission, trade_id\n    ) AS rn,\n    COUNT(*) OVER (\n      PARTITION BY side) AS n\n  FROM trades\n)\nSELECT side,\n  ROUND(AVG(commission), 2)\n    AS mean_fee,\n  ROUND(AVG(CASE WHEN rn IN\n      ((n+1)/2, (n+2)/2)\n      THEN commission END), 3)\n    AS median_fee\nFROM ranked\nGROUP BY side\nORDER BY side;"
+    },
+    {
+      "id": 43,
+      "kind": "different",
+      "kindLabel": "Два варианта запроса",
+      "summary": "В обоих диалектах SUM с CASE сохраняет в знаменателе все сделки. 100.0 даёт дробный тип при делении на целое число строк.",
+      "warning": "В SQL Server AVG от целого выражения может потерять дробную часть. В примере с AVG используй 1.0 и 0.0.",
+      "serverSql": ";WITH sample AS (\n  SELECT side,\n    CASE\n      WHEN trade_date < '20240123'\n      THEN 'A' ELSE 'B'\n    END AS period_id\n  FROM dbo.trades\n  WHERE trade_date >= '20240109'\n    AND trade_date < '20240206'\n)\nSELECT period_id,\n  SUM(CASE WHEN side = 'BUY'\n      THEN 1 ELSE 0 END) AS buys,\n  ROUND(100.0 *\n    SUM(CASE WHEN side = 'BUY'\n        THEN 1 ELSE 0 END)\n    / COUNT(*), 2) AS buy_pct\nFROM sample\nGROUP BY period_id\nORDER BY period_id;",
+      "androidSql": "WITH sample AS (\n  SELECT side,\n    CASE\n      WHEN trade_date < '2024-01-23'\n      THEN 'A' ELSE 'B'\n    END AS period_id\n  FROM trades\n  WHERE trade_date >= '2024-01-09'\n    AND trade_date < '2024-02-06'\n)\nSELECT period_id,\n  SUM(CASE WHEN side = 'BUY'\n      THEN 1 ELSE 0 END) AS buys,\n  ROUND(100.0 *\n    SUM(CASE WHEN side = 'BUY'\n        THEN 1 ELSE 0 END)\n    / COUNT(*), 2) AS buy_pct\nFROM sample\nGROUP BY period_id\nORDER BY period_id;"
+    },
+    {
+      "id": 44,
+      "kind": "different",
+      "kindLabel": "Два варианта запроса",
+      "summary": "Условные суммы и LEFT JOIN работают одинаково. В SSMS даты записаны без разделителей и таблицы указаны со схемой dbo.",
+      "warning": "Используй оба условия периода до LEFT JOIN, чтобы не потерять счета без сделок.",
+      "serverSql": ";WITH sample AS (\n  SELECT account_id,\n    CASE\n      WHEN trade_date < '20240123'\n      THEN 'A' ELSE 'B'\n    END AS period_id\n  FROM dbo.trades\n  WHERE trade_date >= '20240109'\n    AND trade_date < '20240206'\n),\ncounts AS (\n SELECT a.account_id,\n   SUM(CASE WHEN s.period_id='A'\n       THEN 1 ELSE 0 END)\n     AS before_n,\n   SUM(CASE WHEN s.period_id='B'\n       THEN 1 ELSE 0 END)\n     AS after_n\n FROM dbo.accounts a LEFT JOIN sample s\n   ON s.account_id=a.account_id\n GROUP BY a.account_id\n)\nSELECT account_id,\n  before_n, after_n,\n  after_n-before_n AS delta\nFROM counts ORDER BY account_id;",
+      "androidSql": "WITH sample AS (\n  SELECT account_id,\n    CASE\n      WHEN trade_date < '2024-01-23'\n      THEN 'A' ELSE 'B'\n    END AS period_id\n  FROM trades\n  WHERE trade_date >= '2024-01-09'\n    AND trade_date < '2024-02-06'\n),\ncounts AS (\n SELECT a.account_id,\n   SUM(CASE WHEN s.period_id='A'\n       THEN 1 ELSE 0 END)\n     AS before_n,\n   SUM(CASE WHEN s.period_id='B'\n       THEN 1 ELSE 0 END)\n     AS after_n\n FROM accounts a\n LEFT JOIN sample s\n   ON s.account_id=a.account_id\n GROUP BY a.account_id\n)\nSELECT account_id,\n  before_n, after_n,\n  after_n-before_n AS delta\nFROM counts ORDER BY account_id;"
+    },
+    {
+      "id": 45,
+      "kind": "different",
+      "kindLabel": "Два варианта запроса",
+      "summary": "В SQL Server и SQLite условные флаги можно собрать через MAX и CASE. Десятичный множитель сохраняет дробную часть доли.",
+      "warning": "По каждому тикеру знаменатель свой. Для общего охвата пересчитай группы по account_id без instrument_id.",
+      "serverSql": ";WITH sample AS (\n  SELECT account_id, instrument_id,\n    CASE\n      WHEN trade_date < '20240123'\n      THEN 'A' ELSE 'B'\n    END AS period_id\n  FROM dbo.trades\n  WHERE trade_date >= '20240109'\n    AND trade_date < '20240206'\n),\nflags AS (\n SELECT instrument_id, account_id,\n   MAX(CASE WHEN period_id='A'\n       THEN 1 ELSE 0 END)\n     AS in_a,\n   MAX(CASE WHEN period_id='B'\n       THEN 1 ELSE 0 END)\n     AS in_b\n FROM sample\n GROUP BY instrument_id, account_id\n)\nSELECT i.ticker,\n  SUM(f.in_a) AS base_n,\n  SUM(f.in_a*f.in_b) AS back_n,\n  ROUND(100.0*SUM(f.in_a*f.in_b) /\n    NULLIF(SUM(f.in_a),0),2)\n    AS back_pct\nFROM flags f JOIN dbo.instruments i\n  ON f.instrument_id=i.instrument_id\nWHERE i.ticker IN\n  ('SBER','GAZP','LKOH')\nGROUP BY i.ticker\nORDER BY i.ticker;",
+      "androidSql": "WITH sample AS (\n  SELECT account_id, instrument_id,\n    CASE\n      WHEN trade_date < '2024-01-23'\n      THEN 'A' ELSE 'B'\n    END AS period_id\n  FROM trades\n  WHERE trade_date >= '2024-01-09'\n    AND trade_date < '2024-02-06'\n),\nflags AS (\n SELECT instrument_id, account_id,\n   MAX(CASE WHEN period_id='A'\n       THEN 1 ELSE 0 END)\n     AS in_a,\n   MAX(CASE WHEN period_id='B'\n       THEN 1 ELSE 0 END)\n     AS in_b\n FROM sample\n GROUP BY instrument_id, account_id\n)\nSELECT i.ticker,\n  SUM(f.in_a) AS base_n,\n  SUM(f.in_a*f.in_b) AS back_n,\n  ROUND(100.0*SUM(f.in_a*f.in_b) /\n    NULLIF(SUM(f.in_a),0),2)\n    AS back_pct\nFROM flags f JOIN instruments i\n  ON f.instrument_id=i.instrument_id\nWHERE i.ticker IN\n  ('SBER','GAZP','LKOH')\nGROUP BY i.ticker\nORDER BY i.ticker;"
     }
   ]
 }

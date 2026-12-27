@@ -18,3 +18,12 @@ data/*.tmp.xlsx
 .idea/
 Thumbs.db
 .DS_Store
+
+# Android builds and local signing data
+android/.gradle/
+android/.kotlin/
+android/**/build/
+android/local.properties
+*.keystore
+*.jks
+*.apk

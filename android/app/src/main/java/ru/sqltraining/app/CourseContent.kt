@@ -77,11 +77,10 @@ object CourseContentStore {
                 androidSql = node.getString("androidSql")
             )
         }
-        require(lessons.size == 32 && dialects.size == 32) {
-            "Every mobile lesson must have a detailed explanation and a dialect note"
-        }
-        require(lessons.map { it.id }.toSet() == (0..31).toSet())
-        require(dialects.map { it.id }.toSet() == (0..31).toSet())
+        val active = MobileCurriculum.courseLessons().map { it.id }
+        val ids = lessons.map { it.id }.toSet()
+        require(ids.size == lessons.size && ids.containsAll(active))
+        require(dialects.size == ids.size && dialects.map { it.id }.toSet() == ids)
         return CourseContent(
             detail = lessons.associateBy(DetailedLesson::id),
             syntax = dialects.associateBy(LessonSyntax::id),

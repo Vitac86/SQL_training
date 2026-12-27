@@ -12,8 +12,9 @@ android {
         applicationId = "ru.sqltraining.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.8.0"
+        versionCode = 13
+        versionName = "1.2.0"
+        resValue("string", "app_name", "SQL Trainer")
     }
 
     compileOptions {
@@ -36,7 +37,19 @@ android {
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("releaseUpload")
     }
 
-    buildFeatures { compose = true }
+    buildTypes.getByName("debug") {
+        applicationIdSuffix = ".preview"
+        resValue("string", "app_name", "SQL Trainer Preview")
+    }
+    buildTypes.create("preview") {
+        initWith(buildTypes.getByName("release"))
+        matchingFallbacks += "release"
+        applicationIdSuffix = ".preview"
+        signingConfig = signingConfigs.getByName("debug")
+        resValue("string", "app_name", "SQL Trainer Preview")
+    }
+    buildFeatures { compose = true; buildConfig = true }
+    testOptions.unitTests.isIncludeAndroidResources = true
 }
 
 dependencies {
@@ -50,4 +63,14 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+tasks.withType<Test>().configureEach {
+    // Use the same Maven Central endpoint as the Android dependency resolver.
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    System.getenv("ROBOLECTRIC_JARS")?.let { systemProperty("robolectric.dependency.dir", it) }
 }

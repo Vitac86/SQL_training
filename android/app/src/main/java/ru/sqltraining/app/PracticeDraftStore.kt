@@ -11,7 +11,7 @@ object PracticeDraftStore {
     private const val KEY = "practice_drafts"
 
     fun load(prefs: SharedPreferences): Map<Int, String> = runCatching {
-        val json = JSONObject(prefs.getString(KEY, "{}"))
+        val json = JSONObject(prefs.getString(KEY, "{}") ?: "{}")
         val drafts = mutableMapOf<Int, String>()
         val keys = json.keys()
         while (keys.hasNext()) {

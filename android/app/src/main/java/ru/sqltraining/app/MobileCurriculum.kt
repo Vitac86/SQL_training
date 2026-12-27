@@ -1,45 +1,33 @@
 package ru.sqltraining.app
 
-/**
- * The Android course focuses on SQL querying and relational foundations.
- * SQL Server administration, DDL tuning, transactions and broker back-office
- * projects remain in the desktop course. Old task IDs remain stable in JSON.
- */
 object MobileCurriculum {
-    const val FIRST_LESSON = 0
-    const val LAST_LESSON = 20
+    private val path = modules.flatMap { it.units }
+    private val positions = path.mapIndexed { index, lesson -> lesson.id to index + 1 }.toMap()
 
-    fun courseLessons(): List<Lesson> =
-        lessons.filter { it.id in FIRST_LESSON..LAST_LESSON }
+    fun courseLessons(): List<Lesson> = path
+    fun number(id: Int): Int = positions.getValue(id)
+    fun lesson(id: Int): Lesson = path[number(id) - 1]
 
     fun tasks(all: List<PracticeTask>): List<PracticeTask> =
-        all.filter { it.lessonId in FIRST_LESSON..LAST_LESSON }
+        PracticePath.ordered(all.filter { it.lessonId in positions })
 
-    /** Mastery comes exclusively from successful assessment of every task. */
+    fun core(tasks: List<PracticeTask>, lessonId: Int) =
+        PracticePath.forLesson(tasks, lessonId).filter { it.required }
+
     fun masteredLessons(tasks: List<PracticeTask>, completedTaskIds: Set<Int>): Set<Int> =
-        courseLessons().filter { lesson ->
-            val assigned = tasks.filter { it.lessonId == lesson.id }
-            assigned.isNotEmpty() && assigned.all { it.id in completedTaskIds }
-        }.mapTo(mutableSetOf()) { it.id }
+        tasks.filter { it.required }.groupBy { it.lessonId }
+            .filter { (id, assigned) -> id in positions && assigned.all { it.id in completedTaskIds } }.keys
 
     fun firstUnfinishedLesson(tasks: List<PracticeTask>, completedTaskIds: Set<Int>): Lesson? {
         val mastered = masteredLessons(tasks, completedTaskIds)
-        return courseLessons().firstOrNull { it.id !in mastered }
+        return path.firstOrNull { it.id !in mastered }
     }
 
-    fun nextUnfinishedLesson(
-        afterId: Int,
-        tasks: List<PracticeTask>,
-        completedTaskIds: Set<Int>
-    ): Lesson? {
+    fun nextUnfinishedLesson(afterId: Int, tasks: List<PracticeTask>, completedTaskIds: Set<Int>): Lesson? {
         val mastered = masteredLessons(tasks, completedTaskIds)
-        return courseLessons().firstOrNull { it.id > afterId && it.id !in mastered }
+        return path.drop(number(afterId)).firstOrNull { it.id !in mastered }
     }
 
-    fun nextUnsolvedTaskOfLesson(
-        lessonId: Int,
-        tasks: List<PracticeTask>,
-        completedTaskIds: Set<Int>
-    ): PracticeTask? =
-        PracticePath.forLesson(tasks, lessonId).firstOrNull { it.id !in completedTaskIds }
+    fun nextUnsolvedTaskOfLesson(lessonId: Int, tasks: List<PracticeTask>, completedTaskIds: Set<Int>) =
+        core(tasks, lessonId).firstOrNull { it.id !in completedTaskIds }
 }
