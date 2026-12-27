@@ -62,6 +62,27 @@ class SqlDatabaseTest {
         assertFalse(db.assess("SELECT '42'", "SELECT 42").correct)
     }
 
+    @Test fun analysisChecksAbsentPricesAndWhetherTheSameAccountsReturned() = runBlocking {
+        val tasks = PracticeCatalog.load(RuntimeEnvironment.getApplication()).associateBy { it.id }
+        // Both mistakes pass on the original journal, where every price is known
+        // and all five active accounts traded in both periods.
+        val incorrect = mapOf(
+            248 to "SELECT COUNT(*) AS total_rows, COUNT(*) AS priced FROM trades",
+            266 to "SELECT 5 AS base_n, 5 AS back_n, 100 AS back_pct"
+        )
+        for ((id, sql) in incorrect) {
+            val result = db.assess(sql, tasks.getValue(id).expectedSql)
+            assertFalse(result.correct)
+            assertTrue(result.feedback, result.feedback.contains("другом наборе"))
+        }
+        val alternative = """
+            SELECT COUNT(*) AS total_rows, COUNT(p.price_date) AS priced
+            FROM trades t LEFT JOIN daily_prices p
+              ON t.trade_date=p.price_date AND t.instrument_id=p.instrument_id
+        """.trimIndent()
+        assertTrue(db.assess(alternative, tasks.getValue(248).expectedSql).correct)
+    }
+
     @Test fun acceptsEquivalentAnswersAndChecksTheOuterOrder() = runBlocking {
         val ids = "SELECT account_id FROM accounts"
         val reversed = "$ids ORDER BY account_id DESC"

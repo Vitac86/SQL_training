@@ -4030,6 +4030,408 @@
       ],
       "explanation": "Если количество строк после соединения выросло, проверь уникальность цены. На первом счёте у SBER должно быть 100 акций с оценкой 27 605 рублей. Сумма оценок не равна прибыли.",
       "core": 3
+    },
+    {
+      "id": 244,
+      "topic": "Метрики и единица анализа",
+      "difficulty": 1,
+      "lessonId": 40,
+      "title": "Сделки и счета",
+      "description": "За 9–22 января 2024 включительно посчитай число сделок deals и число уникальных активных счетов active. Верни одну строку.",
+      "expectedSql": "SELECT COUNT(*) AS deals, COUNT(DISTINCT account_id) AS active\nFROM trades WHERE trade_date >= '2024-01-09' AND trade_date < '2024-01-23';",
+      "starter": "",
+      "hints": [
+        "Таблица trades содержит по одной строке на сделку.",
+        "Для счёта значение может повторяться. Убери повторы только внутри его COUNT.",
+        "До 23 января означает trade_date < '2024-01-23'. Сверь порядок двух показателей."
+      ],
+      "explanation": "Количество событий и количество их участников отвечают на разные вопросы. Несколько сделок счёта увеличивают только первый показатель.",
+      "core": 1
+    },
+    {
+      "id": 245,
+      "topic": "Метрики и единица анализа",
+      "difficulty": 2,
+      "lessonId": 40,
+      "title": "Участники и интенсивность",
+      "description": "За 23 января–5 февраля 2024 включительно выведи одно число per_active — сделки на один активный счёт. Округли до двух знаков, при пустой базе верни NULL.",
+      "expectedSql": "SELECT ROUND(1.0 * COUNT(*) / NULLIF(COUNT(DISTINCT account_id), 0), 2) AS per_active\nFROM trades WHERE trade_date >= '2024-01-23' AND trade_date < '2024-02-06';",
+      "starter": "",
+      "hints": [
+        "Знаменатель должен считаться по тому же периоду, что и числитель.",
+        "Используй COUNT(DISTINCT account_id) и защиту NULLIF.",
+        "Умножь числитель на 1.0 до деления, а ROUND примени ко всей дроби."
+      ],
+      "explanation": "Среднее 10,4 не означает, что какой-либо счёт совершил дробную сделку. Оно описывает группу целиком.",
+      "core": 2
+    },
+    {
+      "id": 246,
+      "topic": "Метрики и единица анализа",
+      "difficulty": 2,
+      "lessonId": 40,
+      "title": "Два разных знаменателя",
+      "description": "За 9–22 января 2024 включительно выведи в одной строке per_active и per_all — сделки на активный счёт и на любой счёт из accounts. Округли оба результата до 2 знаков. Если делитель нулевой, верни NULL.",
+      "expectedSql": "SELECT ROUND(1.0 * COUNT(*) / NULLIF(COUNT(DISTINCT account_id), 0), 2) AS per_active,\n       ROUND(1.0 * COUNT(*) / NULLIF((SELECT COUNT(*) FROM accounts), 0), 2) AS per_all\nFROM trades WHERE trade_date >= '2024-01-09' AND trade_date < '2024-01-23';",
+      "starter": "",
+      "hints": [
+        "Число сделок одинаково для обеих дробей.",
+        "Полный список счетов известен из accounts. Для второго делителя нужен отдельный SELECT.",
+        "Скалярный подзапрос (SELECT COUNT(*) FROM accounts) можно поместить внутрь NULLIF."
+      ],
+      "explanation": "Текущий справочник включает и неактивные счета. На исходной базе второй результат ниже из-за дополнительного счёта в знаменателе.",
+      "core": 3
+    },
+    {
+      "id": 247,
+      "topic": "Метрики и единица анализа",
+      "difficulty": 2,
+      "lessonId": 40,
+      "title": "Сколько было активных дней",
+      "description": "За 9 января–5 февраля 2024 включительно для каждого счёта со сделками выведи account_id, active_days (разных дат со сделками), per_day (сделок в такой день, 2 знака). По возрастанию account_id.",
+      "expectedSql": "SELECT account_id, COUNT(DISTINCT trade_date) AS active_days,\n  ROUND(1.0 * COUNT(*) / COUNT(DISTINCT trade_date), 2) AS per_day\nFROM trades WHERE trade_date >= '2024-01-09' AND trade_date < '2024-02-06'\nGROUP BY account_id ORDER BY account_id;",
+      "starter": "",
+      "hints": [
+        "Исключать выходные отдельно не нужно.",
+        "Посчитай уникальные даты отдельно внутри каждого счёта.",
+        "В GROUP BY нужен только account_id. В знаменателе — COUNT(DISTINCT trade_date)."
+      ],
+      "explanation": "У каждого счёта собственный набор активных дат. Среднее за календарный день для тех же сделок было бы рассчитано с другим делителем."
+    },
+    {
+      "id": 248,
+      "topic": "Качество данных",
+      "difficulty": 2,
+      "lessonId": 41,
+      "title": "Цена на дату сделки",
+      "description": "Оставь все сделки. Соедини с daily_prices по инструменту и дате. В одной строке верни число строк total_rows и число строк, где найдена цена, priced.",
+      "expectedSql": "SELECT COUNT(*) AS total_rows, COUNT(p.close_price) AS priced\nFROM trades t LEFT JOIN daily_prices p\n ON p.instrument_id = t.instrument_id AND p.price_date = t.trade_date;",
+      "starter": "",
+      "hints": [
+        "У сделки может отсутствовать цена закрытия.",
+        "Используй LEFT JOIN по двум условиям.",
+        "COUNT(*) включает строки без совпадения, COUNT(p.close_price) пропускает NULL."
+      ],
+      "explanation": "На исходной базе числа совпадают. На контрольной есть сделка без котировки. Внутреннее соединение потеряло бы её.",
+      "core": 1
+    },
+    {
+      "id": 249,
+      "topic": "Качество данных",
+      "difficulty": 2,
+      "lessonId": 41,
+      "title": "Размер ошибки",
+      "description": "Намеренно соедини trades и daily_prices внутренним JOIN только по instrument_id. Выведи количество строк row_count и количество уникальных сделок deal_count в одной строке.",
+      "expectedSql": "SELECT COUNT(*) AS row_count, COUNT(DISTINCT t.trade_id) AS deal_count\nFROM trades t JOIN daily_prices d ON d.instrument_id = t.instrument_id;",
+      "starter": "",
+      "hints": [
+        "Нужен диагностический, заведомо неполный ключ.",
+        "Дату в этом эксперименте не указывай.",
+        "Второе поле посчитай через COUNT(DISTINCT t.trade_id)."
+      ],
+      "explanation": "Событий столько же, но их поля встречаются многократно. Суммирование комиссий на таком результате исказит отчёт.",
+      "core": 2
+    },
+    {
+      "id": 250,
+      "topic": "Качество данных",
+      "difficulty": 2,
+      "lessonId": 41,
+      "title": "Проверка комиссий",
+      "description": "Для каждого счёта со сделками верни account_id, deals (число сделок), priced (число сделок с ценой закрытия на ту же дату), fees (сумма комиссий за все сделки, 2 знака). Сортируй по account_id по возрастанию.",
+      "expectedSql": "SELECT t.account_id, COUNT(*) AS deals, COUNT(p.price_date) AS priced,\n       ROUND(SUM(t.commission), 2) AS fees\nFROM trades t LEFT JOIN daily_prices p\n ON p.instrument_id = t.instrument_id AND p.price_date = t.trade_date\nGROUP BY t.account_id ORDER BY t.account_id;",
+      "starter": "",
+      "hints": [
+        "Даже без котировки комиссия должна попасть в итог.",
+        "Соедини слева по двум полям. Сгруппируй только по счёту.",
+        "Посчитай COUNT(*) и COUNT(p.price_date), затем ROUND(SUM(t.commission), 2)."
+      ],
+      "explanation": "Отсутствие котировки влияет на priced. Комиссия известна по самому журналу и не зависит от наличия цены закрытия.",
+      "core": 3
+    },
+    {
+      "id": 251,
+      "topic": "Качество данных",
+      "difficulty": 2,
+      "lessonId": 41,
+      "title": "Отсутствующие котировки",
+      "description": "По всем сделкам верни в одной строке число отсутствующих дневных цен missing и долю сделок с найденной ценой coverage_pct в процентах до 2 знаков. Сверяй дату и инструмент.",
+      "expectedSql": "SELECT COUNT(*) - COUNT(p.price_date) AS missing,\n ROUND(100.0 * COUNT(p.price_date) / NULLIF(COUNT(*), 0), 2) AS coverage_pct\nFROM trades t LEFT JOIN daily_prices p ON p.price_date=t.trade_date AND p.instrument_id=t.instrument_id;",
+      "starter": "",
+      "hints": [
+        "Сохрани весь журнал. Отсутствующую пару можно узнать по NULL справа.",
+        "Вычти из всех строк количество непустых дат котировки.",
+        "Доля покрытия — число найденных пар, умноженное на 100.0 и делённое на число строк."
+      ],
+      "explanation": "На исходной базе покрытие полное. Пропуск в другом наборе не позволяет подставить постоянные 0 и 100."
+    },
+    {
+      "id": 252,
+      "topic": "Распределение и медиана",
+      "difficulty": 1,
+      "lessonId": 42,
+      "title": "Разброс комиссий",
+      "description": "Для всей таблицы trades выведи одну строку. Нужны min_fee, mean_fee, max_fee в этом порядке. Среднее округли до двух знаков.",
+      "expectedSql": "SELECT MIN(commission) AS min_fee, ROUND(AVG(commission),2) AS mean_fee, MAX(commission) AS max_fee FROM trades;",
+      "starter": "",
+      "hints": [
+        "У всех трёх показателей одно исходное поле.",
+        "Не группируй по стороне или счёту.",
+        "В ROUND помести AVG(commission). Порядок полей — минимум, среднее, максимум."
+      ],
+      "explanation": "Широкий диапазон заставляет проверить форму распределения. По одному максимуму нельзя сказать, сколько крупных комиссий встретилось.",
+      "core": 1
+    },
+    {
+      "id": 253,
+      "topic": "Распределение и медиана",
+      "difficulty": 2,
+      "lessonId": 42,
+      "title": "Центр распределения",
+      "description": "Отсортируй все сделки по возрастанию commission, при равенстве по trade_id. Верни rn и commission для одной или двух центральных строк по возрастанию rn. Позиции вычисли из размера выборки.",
+      "expectedSql": "WITH ranked AS (\n  SELECT trade_id, commission,\n    ROW_NUMBER() OVER (ORDER BY commission, trade_id) AS rn,\n    COUNT(*) OVER () AS n\n  FROM trades\n)\nSELECT rn, commission FROM ranked\nWHERE rn IN ((n+1)/2, (n+2)/2) ORDER BY rn;",
+      "starter": "",
+      "hints": [
+        "Считай позиции начиная с единицы.",
+        "Запиши ROW_NUMBER и общее COUNT(*) OVER () в один CTE.",
+        "Фильтруй по rn IN ((n+1)/2, (n+2)/2) во внешнем запросе."
+      ],
+      "explanation": "Центральные позиции зависят от размера выборки. При нечётном размере IN содержит два одинаковых номера, строка выводится один раз.",
+      "core": 2
+    },
+    {
+      "id": 254,
+      "topic": "Распределение и медиана",
+      "difficulty": 3,
+      "lessonId": 42,
+      "title": "Медиана по журналу",
+      "description": "Найди медиану комиссии среди всех сделок. Верни одно поле median_fee, округлённое до трёх знаков. Число наблюдений может измениться.",
+      "expectedSql": "WITH ranked AS (\n  SELECT trade_id, commission,\n    ROW_NUMBER() OVER (ORDER BY commission, trade_id) AS rn,\n    COUNT(*) OVER () AS n\n  FROM trades\n)\nSELECT ROUND(AVG(commission), 3) AS median_fee\nFROM ranked WHERE rn IN ((n+1)/2, (n+2)/2);",
+      "starter": "",
+      "hints": [
+        "Отбери центральные позиции так же, как в предыдущем упражнении.",
+        "Теперь вместо вывода строк нужна одна агрегатная функция.",
+        "Округли среднее центральных комиссий, сохрани три знака."
+      ],
+      "explanation": "Медиана чётного ряда — полусумма двух центральных значений. Если третий знак отбросить, потеряется часть результата.",
+      "core": 3
+    },
+    {
+      "id": 255,
+      "topic": "Распределение и медиана",
+      "difficulty": 3,
+      "lessonId": 42,
+      "title": "Проверка чувствительности",
+      "description": "Выведи mean_all и mean_without_top — среднюю комиссию по всем сделкам и без одной максимальной комиссии. При равенстве исключи меньший trade_id. Оба средних до двух знаков.",
+      "expectedSql": "WITH fees AS (\n  SELECT commission, ROW_NUMBER() OVER (ORDER BY commission DESC, trade_id) AS rn\n  FROM trades\n)\nSELECT ROUND(AVG(commission), 2) AS mean_all,\n       ROUND(AVG(CASE WHEN rn > 1 THEN commission END), 2) AS mean_without_top\nFROM fees;",
+      "starter": "",
+      "hints": [
+        "Сравни два варианта на одном наборе.",
+        "Одна максимальная запись получит номер 1 в порядке убывания комиссии.",
+        "Во втором AVG выражение CASE возвращает комиссию только для rn > 1."
+      ],
+      "explanation": "Фильтр по номеру внутри второго AVG сохраняет полную выборку для первого. Это проверка чувствительности, не основание удалять наблюдение."
+    },
+    {
+      "id": 256,
+      "topic": "Сравнение периодов",
+      "difficulty": 2,
+      "lessonId": 43,
+      "title": "Доля продаж",
+      "description": "За 9–22 января 2024 включительно выведи продажи sells и их долю среди всех сделок sell_pct в процентах, до 2 знаков.",
+      "expectedSql": "SELECT SUM(CASE WHEN side='SELL' THEN 1 ELSE 0 END) AS sells,\n ROUND(100.0 * SUM(CASE WHEN side='SELL' THEN 1 ELSE 0 END) / COUNT(*),2) AS sell_pct\nFROM trades WHERE trade_date >= '2024-01-09' AND trade_date < '2024-01-23';",
+      "starter": "",
+      "hints": [
+        "Не отфильтровывай покупки в WHERE.",
+        "Определи количество строк SELL через SUM и CASE.",
+        "Раздели число продаж, умноженное на 100.0, на COUNT(*)."
+      ],
+      "explanation": "Продажи дополняют покупки до всех сделок. Проверка — их доли до округления дают в сумме 100%.",
+      "core": 1
+    },
+    {
+      "id": 257,
+      "topic": "Сравнение периодов",
+      "difficulty": 3,
+      "lessonId": 43,
+      "title": "Изменение числа сделок",
+      "description": "Период A — 9–22 января, B — 23 января–5 февраля 2024 года. Обе границы включены. Выведи одну строку с абсолютным изменением количества сделок delta (B минус A) и относительным change_pct в процентах от A до двух знаков. Сохрани знак.",
+      "expectedSql": "WITH sample AS (\n  SELECT account_id, side, instrument_id,\n    CASE WHEN trade_date < '2024-01-23'\n         THEN 'A' ELSE 'B' END AS period_id\n  FROM trades\n  WHERE trade_date >= '2024-01-09' AND trade_date < '2024-02-06'\n), totals AS (\n SELECT SUM(CASE WHEN period_id='A' THEN 1 ELSE 0 END) AS a,\n        SUM(CASE WHEN period_id='B' THEN 1 ELSE 0 END) AS b FROM sample\n)\nSELECT b-a AS delta, ROUND(100.0*(b-a)/NULLIF(a,0),2) AS change_pct FROM totals;",
+      "starter": "",
+      "hints": [
+        "Сведи два периода в одну строку с количествами a и b.",
+        "Вычти старое значение из нового.",
+        "Для процента умножь разность на 100.0 и раздели на NULLIF(a,0)."
+      ],
+      "explanation": "Отрицательный результат показывает снижение. В знаменателе берётся начальный период, поэтому перестановка периодов меняет не только знак.",
+      "core": 2
+    },
+    {
+      "id": 258,
+      "topic": "Сравнение периодов",
+      "difficulty": 3,
+      "lessonId": 43,
+      "title": "Пункты и относительный рост",
+      "description": "Период A — 9–22 января, B — 23 января–5 февраля 2024 года. Обе границы включены. Сравни доли BUY по числу сделок. В одной строке верни разность B минус A в процентных пунктах delta_pp и относительное изменение этой доли в процентах от A growth_pct. Округли оба итога до 2 знаков.",
+      "expectedSql": "WITH sample AS (\n  SELECT account_id, side, instrument_id,\n    CASE WHEN trade_date < '2024-01-23'\n         THEN 'A' ELSE 'B' END AS period_id\n  FROM trades\n  WHERE trade_date >= '2024-01-09' AND trade_date < '2024-02-06'\n), ratios AS (\n SELECT period_id, AVG(CASE WHEN side='BUY' THEN 1.0 ELSE 0.0 END) AS part\n FROM sample GROUP BY period_id\n), pair AS (\n SELECT MAX(CASE WHEN period_id='A' THEN part END) AS a,\n        MAX(CASE WHEN period_id='B' THEN part END) AS b FROM ratios\n)\nSELECT ROUND(100.0 * (b - a), 2) AS delta_pp,\n ROUND(100.0 * (b - a) / NULLIF(a, 0), 2) AS growth_pct FROM pair;",
+      "starter": "",
+      "hints": [
+        "Нужны доли покупок отдельно внутри каждого периода.",
+        "Для доли возьми AVG от 1.0 у покупок и 0.0 у продаж. Вынеси оба значения в одну строку.",
+        "Если доли от 0 до 1, вычисли 100.0*(b-a), а для роста раздели это выражение на исходную долю."
+      ],
+      "explanation": "Процентные пункты измеряют расстояние между двумя долями. Относительный рост сопоставляет это расстояние с начальной долей.",
+      "core": 3
+    },
+    {
+      "id": 259,
+      "topic": "Сравнение периодов",
+      "difficulty": 3,
+      "lessonId": 43,
+      "title": "Какой вес у дня?",
+      "description": "За 9–22 января 2024 включительно выведи daily_pct — среднюю долю BUY по дням со сделками, и total_pct — долю BUY среди всех сделок. Оба поля в процентах до 2 знаков. Одна строка.",
+      "expectedSql": "WITH days AS (\n SELECT trade_date, SUM(CASE WHEN side='BUY' THEN 1 ELSE 0 END) AS buys, COUNT(*) AS n\n FROM trades WHERE trade_date >= '2024-01-09' AND trade_date < '2024-01-23' GROUP BY trade_date\n)\nSELECT ROUND(AVG(100.0 * buys/n), 2) AS daily_pct,\n ROUND(100.0*SUM(buys)/SUM(n), 2) AS total_pct FROM days;",
+      "starter": "",
+      "hints": [
+        "Собери дневные количества покупок и всех сделок в одном CTE.",
+        "В первой дроби каждый день весит одинаково. Во второй вес дня пропорционален числу сделок.",
+        "Сравни AVG(100.0*buys/n) и 100.0*SUM(buys)/SUM(n)."
+      ],
+      "explanation": "Дневные доли нельзя просто усреднить, если вопрос поставлен обо всех сделках. Больше сделок — больше вес соответствующего дня в общем расчёте."
+    },
+    {
+      "id": 260,
+      "topic": "Сегменты и вклад",
+      "difficulty": 2,
+      "lessonId": 44,
+      "title": "Два периода рядом",
+      "description": "Период A — 9–22 января, B — 23 января–5 февраля 2024 года. Обе границы включены. Для каждого счёта из accounts выведи account_id, before_n (сделки в A) и after_n (сделки в B). Включи нулевые значения. Сортируй по возрастанию account_id.",
+      "expectedSql": "WITH sample AS (\n  SELECT account_id, side, instrument_id,\n    CASE WHEN trade_date < '2024-01-23'\n         THEN 'A' ELSE 'B' END AS period_id\n  FROM trades\n  WHERE trade_date >= '2024-01-09' AND trade_date < '2024-02-06'\n),\ncounts AS (\n SELECT a.account_id,\n   SUM(CASE WHEN s.period_id='A' THEN 1 ELSE 0 END) AS before_n,\n   SUM(CASE WHEN s.period_id='B' THEN 1 ELSE 0 END) AS after_n\n FROM accounts a LEFT JOIN sample s\n   ON s.account_id=a.account_id\n GROUP BY a.account_id\n)\nSELECT account_id, before_n, after_n FROM counts ORDER BY account_id;",
+      "starter": "",
+      "hints": [
+        "Опорный список — все строки accounts.",
+        "Сначала задай период сделок внутри CTE. Присоедини CTE к счетам слева.",
+        "В каждой из двух сумм поставь CASE WHEN period_id соответствует нужному периоду THEN 1 ELSE 0 END."
+      ],
+      "explanation": "У счёта без сделок будет одна строка с пустыми полями из правой таблицы. Ни одно условие периода для неё не выполнится, обе суммы будут равны нулю.",
+      "core": 1
+    },
+    {
+      "id": 261,
+      "topic": "Сегменты и вклад",
+      "difficulty": 2,
+      "lessonId": 44,
+      "title": "Наибольшее снижение",
+      "description": "Период A — 9–22 января, B — 23 января–5 февраля 2024 года. Обе границы включены. Для счёта с самым большим падением числа сделок верни account_id и delta (B минус A). При равенстве возьми наименьший account_id. Учитывай и счета без сделок в B.",
+      "expectedSql": "WITH sample AS (\n  SELECT account_id, side, instrument_id,\n    CASE WHEN trade_date < '2024-01-23'\n         THEN 'A' ELSE 'B' END AS period_id\n  FROM trades\n  WHERE trade_date >= '2024-01-09' AND trade_date < '2024-02-06'\n),\ncounts AS (\n SELECT a.account_id,\n   SUM(CASE WHEN s.period_id='A' THEN 1 ELSE 0 END) AS before_n,\n   SUM(CASE WHEN s.period_id='B' THEN 1 ELSE 0 END) AS after_n\n FROM accounts a LEFT JOIN sample s\n   ON s.account_id=a.account_id\n GROUP BY a.account_id\n)\nSELECT account_id, after_n-before_n AS delta FROM counts\nWHERE after_n<before_n ORDER BY delta, account_id LIMIT 1;",
+      "starter": "",
+      "hints": [
+        "Самое сильное снижение даёт самое маленькое отрицательное значение.",
+        "Сначала посчитай оба количества по счёту. Выбери строки, где второе меньше первого.",
+        "Отсортируй по разности по возрастанию, затем по номеру счёта и оставь одну строку."
+      ],
+      "explanation": "Модуль разности мог бы вывести лидера роста вместо лидера падения. Здесь сохраняем направление изменения.",
+      "core": 2
+    },
+    {
+      "id": 262,
+      "topic": "Сегменты и вклад",
+      "difficulty": 3,
+      "lessonId": 44,
+      "title": "Сверка с общим итогом",
+      "description": "Период A — 9–22 января, B — 23 января–5 февраля 2024 года. Обе границы включены. Рассчитай изменение числа сделок B минус A для каждого счёта. В одной строке выведи сумму положительных изменений gains, сумму отрицательных со знаком losses и сумму всех изменений net. Пустой вклад равен 0.",
+      "expectedSql": "WITH sample AS (\n  SELECT account_id, side, instrument_id,\n    CASE WHEN trade_date < '2024-01-23'\n         THEN 'A' ELSE 'B' END AS period_id\n  FROM trades\n  WHERE trade_date >= '2024-01-09' AND trade_date < '2024-02-06'\n),\ncounts AS (\n SELECT a.account_id,\n   SUM(CASE WHEN s.period_id='A' THEN 1 ELSE 0 END) AS before_n,\n   SUM(CASE WHEN s.period_id='B' THEN 1 ELSE 0 END) AS after_n\n FROM accounts a LEFT JOIN sample s\n   ON s.account_id=a.account_id\n GROUP BY a.account_id\n),\nchanges AS (SELECT after_n-before_n AS delta FROM counts)\nSELECT COALESCE(SUM(CASE WHEN delta>0 THEN delta END),0) AS gains,\n COALESCE(SUM(CASE WHEN delta<0 THEN delta END),0) AS losses,\n COALESCE(SUM(delta),0) AS net FROM changes;",
+      "starter": "",
+      "hints": [
+        "Сначала сформируй одну строку на счёт, затем сверни их в общий итог.",
+        "Отдели положительные изменения от отрицательных внутри двух сумм с CASE.",
+        "Применяй COALESCE к сумме, если при отсутствии значений нужен 0."
+      ],
+      "explanation": "На основном наборе получаем +5, −14 и −9. Последнее число можно независимо проверить по всему журналу как 52 − 61.",
+      "core": 3
+    },
+    {
+      "id": 263,
+      "topic": "Сегменты и вклад",
+      "difficulty": 3,
+      "lessonId": 44,
+      "title": "Сегментация по бумагам",
+      "description": "Период A — 9–22 января, B — 23 января–5 февраля 2024 года. Обе границы включены. Покажи только инструменты, для которых количество сделок выросло. Нужны instrument_id и изменение delta (B минус A). Сортировка по убыванию delta, затем по возрастанию instrument_id. Учитывай переход от нуля.",
+      "expectedSql": "WITH sample AS (\n  SELECT account_id, side, instrument_id,\n    CASE WHEN trade_date < '2024-01-23'\n         THEN 'A' ELSE 'B' END AS period_id\n  FROM trades\n  WHERE trade_date >= '2024-01-09' AND trade_date < '2024-02-06'\n),\nchanges AS (\n SELECT instrument_id, SUM(CASE WHEN period_id='B' THEN 1 ELSE -1 END) AS delta\n FROM sample GROUP BY instrument_id\n)\nSELECT instrument_id, delta FROM changes WHERE delta>0\nORDER BY delta DESC, instrument_id;",
+      "starter": "",
+      "hints": [
+        "Каждая сделка из B добавляет единицу, а из A вычитает.",
+        "Задай знак через CASE и сгруппируй по instrument_id.",
+        "Во внешнем SELECT оставь только delta больше нуля и отсортируй результат."
+      ],
+      "explanation": "При двух непересекающихся периодах сумма знаков совпадает с разностью количеств. Инструмент с нулём в обоих периодах не может дать положительный вклад."
+    },
+    {
+      "id": 264,
+      "topic": "Когорты и возврат",
+      "difficulty": 2,
+      "lessonId": 45,
+      "title": "Повторная активность по SBER",
+      "description": "Период A — 9–22 января, B — 23 января–5 февраля 2024 года. Обе границы включены. По тикеру SBER верни уникальные account_id, торговавшие этой бумагой в обоих периодах. Отсортируй по возрастанию.",
+      "expectedSql": "SELECT account_id FROM trades\nWHERE trade_date >= '2024-01-09' AND trade_date < '2024-01-23'\n AND instrument_id=(SELECT instrument_id FROM instruments WHERE ticker='SBER')\nINTERSECT\nSELECT account_id FROM trades\nWHERE trade_date >= '2024-01-23' AND trade_date < '2024-02-06'\n AND instrument_id=(SELECT instrument_id FROM instruments WHERE ticker='SBER')\nORDER BY account_id;",
+      "starter": "",
+      "hints": [
+        "Собери два списка account_id по одному инструменту.",
+        "Найди instrument_id в instruments по тикеру SBER. Фильтр по бумаге нужен в обеих частях.",
+        "Пересечение двух SELECT возвращает INTERSECT. Укажи ORDER BY после второго запроса."
+      ],
+      "explanation": "В основной базе пересечение содержит три счёта. Каждому достаточно хотя бы одной сделки в каждом периоде.",
+      "core": 1
+    },
+    {
+      "id": 265,
+      "topic": "Когорты и возврат",
+      "difficulty": 2,
+      "lessonId": 45,
+      "title": "Появились в выборке",
+      "description": "Период A — 9–22 января, B — 23 января–5 февраля 2024 года. Обе границы включены. Для SBER выведи по возрастанию уникальные account_id со сделками в B, у которых не было сделок по этой бумаге в A.",
+      "expectedSql": "SELECT account_id FROM trades\nWHERE trade_date >= '2024-01-23' AND trade_date < '2024-02-06'\n AND instrument_id=(SELECT instrument_id FROM instruments WHERE ticker='SBER')\nEXCEPT\nSELECT account_id FROM trades\nWHERE trade_date >= '2024-01-09' AND trade_date < '2024-01-23'\n AND instrument_id=(SELECT instrument_id FROM instruments WHERE ticker='SBER')\nORDER BY account_id;",
+      "starter": "",
+      "hints": [
+        "Нужно вычесть одно множество из другого.",
+        "Поставь список второго периода первым, а список первого периода вторым.",
+        "Используй EXCEPT между запросами. Сравнивай только номера счетов."
+      ],
+      "explanation": "Этот список показывает появление в выборке по SBER относительно A. Счёт мог торговать другими бумагами или совершать сделки до начала наблюдений.",
+      "core": 2
+    },
+    {
+      "id": 266,
+      "topic": "Когорты и возврат",
+      "difficulty": 3,
+      "lessonId": 45,
+      "title": "Возврат по всему журналу",
+      "description": "Период A — 9–22 января, B — 23 января–5 февраля 2024 года. Обе границы включены. Для всех инструментов вместе верни одну строку. Нужны число разных счетов с активностью в A base_n, число из них с активностью в B back_n и процент вернувшихся back_pct до 2 знаков. Бумаги могут различаться. При пустой группе доля равна NULL.",
+      "expectedSql": "WITH a AS (\n SELECT DISTINCT account_id FROM trades WHERE trade_date >= '2024-01-09' AND trade_date < '2024-01-23'\n), b AS (\n SELECT DISTINCT account_id FROM trades WHERE trade_date >= '2024-01-23' AND trade_date < '2024-02-06'\n)\nSELECT COUNT(*) AS base_n, COUNT(b.account_id) AS back_n,\n ROUND(100.0*COUNT(b.account_id)/NULLIF(COUNT(*),0),2) AS back_pct\nFROM a LEFT JOIN b ON a.account_id=b.account_id;",
+      "starter": "",
+      "hints": [
+        "Оставь по одному account_id на период вне зависимости от тикера.",
+        "Сохрани всех участников A через LEFT JOIN к B.",
+        "COUNT(*) считает размер группы A, COUNT(b.account_id) — повторно активных. Защити знаменатель через NULLIF."
+      ],
+      "explanation": "На исходных данных по всем бумагам вернулись пять из пяти. В предыдущем примере по SBER вернулись три из четырёх. Речь идёт о разных событиях.",
+      "core": 3
+    },
+    {
+      "id": 267,
+      "topic": "Когорты и возврат",
+      "difficulty": 3,
+      "lessonId": 45,
+      "title": "Сравнение когорт по инструментам",
+      "description": "Период A — 9–22 января, B — 23 января–5 февраля 2024 года. Обе границы включены. Для каждого инструмента со сделками в A покажи instrument_id, число уникальных активных счетов A base_n, сколько из них торговали тем же инструментом в B back_n и их процент back_pct до 2 знаков. По возрастанию instrument_id. Сохрани группы без возвратов.",
+      "expectedSql": "WITH sample AS (\n  SELECT account_id, side, instrument_id,\n    CASE WHEN trade_date < '2024-01-23'\n         THEN 'A' ELSE 'B' END AS period_id\n  FROM trades\n  WHERE trade_date >= '2024-01-09' AND trade_date < '2024-02-06'\n),\nflags AS (\n SELECT instrument_id, account_id,\n   MAX(CASE WHEN period_id='A' THEN 1 ELSE 0 END) AS in_a,\n   MAX(CASE WHEN period_id='B' THEN 1 ELSE 0 END) AS in_b\n FROM sample\n GROUP BY instrument_id, account_id\n)\nSELECT instrument_id, SUM(in_a) AS base_n, SUM(in_a*in_b) AS back_n,\n ROUND(100.0*SUM(in_a*in_b)/NULLIF(SUM(in_a),0),2) AS back_pct\nFROM flags GROUP BY instrument_id HAVING SUM(in_a)>0\nORDER BY instrument_id;",
+      "starter": "",
+      "hints": [
+        "Сначала получи одну строку на пару из инструмента и счёта.",
+        "Для каждого периода возьми MAX от признака активности, так несколько сделок дадут одну единицу.",
+        "Суммируй флаг A и произведение двух флагов. В HAVING проверь только положительный размер когорты A."
+      ],
+      "explanation": "По каждой бумаге сравни число вернувшихся с исходной группой. Оно не может быть больше неё. Если сложить группы по инструментам, один счёт может попасть в итог несколько раз."
     }
   ]
 }

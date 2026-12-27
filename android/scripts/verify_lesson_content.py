@@ -12,15 +12,38 @@ ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "android" / "app" / "src" / "main" / "assets"
 
 
+# These numbers appear in quiz explanations and chart annotations.
+ANALYSIS_RESULTS = {
+    40: [("A", 61, 5, 12.2), ("B", 52, 5, 10.4)],
+    41: [("1. Журнал", 230, 230), ("2. Только ID", 8970, 230), ("3. ID и дата", 230, 230)],
+    42: [("BUY", 158.92, 22.425), ("SELL", 215.24, 11.04)],
+    43: [("A", 29, 47.54), ("B", 26, 50.0)],
+    44: [(1, 12, 8, -4), (2, 13, 16, 3), (3, 7, 9, 2), (4, 13, 12, -1), (5, 16, 7, -9), (6, 0, 0, 0)],
+    45: [("GAZP", 4, 2, 50.0), ("LKOH", 5, 3, 60.0), ("SBER", 4, 3, 75.0)],
+}
+
+
+def check_chart(guide, columns, rows):
+    metrics = guide["metrics"]
+    assert len(metrics) >= 2 and len({m["label"] for m in metrics}) == len(metrics)
+    assert [m["column"] for m in metrics] == columns[1:]
+    assert len({row[0] for row in rows}) == len(rows) and all(row[0] is not None for row in rows)
+    for index, metric in enumerate(metrics, 1):
+        assert metric["note"].strip() and metric["label"].strip()
+        assert all(isinstance(row[index], (float, int)) for row in rows)
+        if metric["percent"]:
+            assert all(0 <= row[index] <= 100 for row in rows)
+
+
 def main() -> None:
     content = json.loads((ASSETS / "lesson_readings.json").read_text(encoding="utf-8"))
     dialects = json.loads((ASSETS / "lesson_dialects.json").read_text(encoding="utf-8"))
     assert content["version"] == dialects["version"] == 1
     chapters = content["lessons"]
     differences = dialects["lessons"]
-    assert len(chapters) == len(differences) == 40, "Every course lesson requires both resources"
-    assert [row["id"] for row in chapters] == list(range(40))
-    assert [row["id"] for row in differences] == list(range(40))
+    assert len(chapters) == len(differences) == 46, "Every course lesson requires both resources"
+    assert [row["id"] for row in chapters] == list(range(46))
+    assert [row["id"] for row in differences] == list(range(46))
     assert "SQLite" in dialects["globalNotice"] and "SQL Server" in dialects["globalNotice"]
     origin_cache: dict[str, str] = {}
     total_sections = source_sections = total_code = 0
@@ -34,7 +57,11 @@ def main() -> None:
             assert all(guide[k].strip() for k in ("what", "why", "pitfall", "question", "answer"))
             assert len(guide["choices"]) == len(set(guide["choices"])) == 3 and all(guide["choices"])
             assert dialect["serverSql"].strip()
-            result = conn.execute(dialect["androidSql"]).fetchmany(501)
+            cursor = conn.execute(dialect["androidSql"])
+            result = cursor.fetchmany(501)
+            if id_ in ANALYSIS_RESULTS:
+                assert result == ANALYSIS_RESULTS[id_], (id_, result)
+                check_chart(guide, [c[0] for c in cursor.description], result)
             assert 0 < len(result) <= 500, (id_, len(result))
         parts = chapter["sections"]
         assert len(parts) >= 2, f"Lesson {id_} lacks detailed sections"

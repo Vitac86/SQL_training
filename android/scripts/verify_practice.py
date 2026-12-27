@@ -40,7 +40,7 @@ def main() -> None:
     catalog = json.loads(DATA.read_text(encoding="utf-8"))
     assert catalog["version"] == 1, "Unexpected catalog version"
     tasks = catalog["tasks"]
-    assert len(tasks) >= 243, "Expected the complete course catalog"
+    assert len(tasks) >= 267, "Expected the complete course catalog"
     ids = [t["id"] for t in tasks]
     assert ids == list(range(1, len(tasks) + 1)), "Task IDs must be stable, consecutive and unique"
     # Historical task IDs are not the curriculum sequence. Lessons and
@@ -102,6 +102,8 @@ def main() -> None:
             assert 1 <= len(other) <= 500, f"Variant #{id_}: {len(other)} rows"
         except sqlite3.Error as error:
             raise AssertionError(f"Invalid SQL in task #{id_} ({task['title']}): {error}") from error
+        if 244 <= id_ <= 267:
+            assert rows != other, f"Check #{id_} against different analytics results"
         assert cursor.description, f"Task #{id_} has no result columns"
         assert len(rows) <= 500, f"Task #{id_} returns >500 rows; requires a narrower result"
         if len(rows) > max_rows:
@@ -112,7 +114,7 @@ def main() -> None:
     by_level = collections.Counter(item["difficulty"] for item in tasks)
     guides = json.loads((APP / "assets" / "lesson_guides.json").read_text(encoding="utf-8"))
     assert guides["version"] == 1
-    assert [g["id"] for g in guides["guides"]] == list(range(40))
+    assert [g["id"] for g in guides["guides"]] == list(range(46))
     assert all(len(g["steps"]) >= 2 for g in guides["guides"])
 
     print(f"PASS: {len(tasks)} unique reference SQL tasks; {len(by_topic)} topics; lesson prerequisites OK.")

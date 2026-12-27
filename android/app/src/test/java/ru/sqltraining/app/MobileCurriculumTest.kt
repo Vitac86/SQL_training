@@ -13,8 +13,8 @@ class MobileCurriculumTest {
         val tasks = listOf(task(1, 0), task(2, 20), task(3, 22), task(4, 31), task(5, 32))
         assertEquals(listOf(1, 5, 2, 4), MobileCurriculum.tasks(tasks).map { it.id })
         val path = MobileCurriculum.courseLessons()
-        assertEquals(37, path.distinctBy { it.id }.size)
-        assertEquals((1..37).toList(), path.map { it.number })
+        assertEquals(43, path.distinctBy { it.id }.size)
+        assertEquals((1..43).toList(), path.map { it.number })
         assertEquals(39, path.last().id)
     }
 

@@ -16,10 +16,14 @@ PATH = [int(n) for n in re.findall(r'Lesson\((\d+),', COURSE)]
 
 def main():
     tasks = json.loads((ASSETS / "practice_tasks.json").read_text(encoding="utf-8"))["tasks"]
-    assert len(PATH) == 37 and set(PATH) == set(range(40)) - {21, 22, 23}
+    assert len(PATH) == 43 and set(PATH) == set(range(46)) - {21, 22, 23}
     assert PATH[:4] == [0, 1, 32, 2] and PATH[-4:] == [36, 37, 38, 39]
+    assert PATH[26:32] == list(range(40, 46)), "Analysis follows window functions"
+    for lesson in PATH[26:32]:
+        section = [t for t in tasks if t["lessonId"] == lesson]
+        assert len(section) == 4 and sum("core" in t for t in section) == 3, lesson
     assert [t["id"] for t in tasks] == list(range(1, len(tasks) + 1))
-    assert len(tasks) >= 243 and set(t["lessonId"] for t in tasks) == set(PATH)
+    assert len(tasks) >= 267 and set(t["lessonId"] for t in tasks) == set(PATH)
     counts = Counter()
     for lesson in PATH:
         core = [t for t in tasks if t["lessonId"] == lesson and "core" in t]

@@ -15,3 +15,6 @@ INSERT INTO trades VALUES (234, '2024-03-01', 2, 15, 'BUY', 10, 99.52, 0.4);
 -- The last execution intentionally lacks quotes. Missing matches distinguish INNER from LEFT JOIN.
 INSERT INTO daily_prices VALUES ('2024-01-09', 15, 101.55, 24800);
 INSERT INTO liquidity VALUES ('2024-01-09', 15, 2518440, 77, 9.73);
+-- Change both the members and the transaction count of the SBER cohort.
+UPDATE trades SET account_id=5 WHERE trade_id=17;
+INSERT INTO trades VALUES (235, '2024-01-24', 3, 1, 'SELL', 10, 279.8, 1.12);

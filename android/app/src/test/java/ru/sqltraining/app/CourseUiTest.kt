@@ -32,6 +32,30 @@ class CourseUiTest {
         ui.onNodeWithText("Начать с нуля").assertExists()
     }
 
+    @Test fun analyticsLessonSwitchesFromBuyCountsToSharesAndOpensTheTable() {
+        awaitText("Начать с нуля")
+        val course = ui.onNode(hasScrollToIndexAction())
+        for (title in listOf("Анализ данных", "Доли, проценты и процентные пункты")) {
+            course.performScrollToNode(hasText(title))
+            ui.onNodeWithText(title).performScrollTo().performClick()
+        }
+        ui.onNodeWithText("Запустить пример").performScrollTo().performClick()
+        awaitText("Показать таблицу")
+        ui.onNodeWithText("Показать таблицу").performScrollTo()
+        ui.onNodeWithText("29").assertExists()
+        ui.onNodeWithText("26").assertExists()
+        ui.onNodeWithText("Шкала от 0 до 100 %").assertDoesNotExist()
+
+        ui.onNodeWithText("Доля покупок").performClick()
+        ui.onNodeWithText("Шкала от 0 до 100 %").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("47,54 %").assertExists()
+        ui.onNodeWithText("50 %").assertExists()
+        ui.onNodeWithText("buy_pct").assertDoesNotExist()
+        ui.onNodeWithText("Показать таблицу").performScrollTo().performClick()
+        ui.onNodeWithText("Скрыть таблицу").assertExists()
+        ui.onNodeWithText("buy_pct").assertExists()
+    }
+
     @Test fun solveLessonFromScratchAndAdvanceToNextTopic() {
         awaitText("Начать с нуля")
         ui.onNodeWithText("Начать с нуля").performClick()
@@ -50,7 +74,7 @@ class CourseUiTest {
         ui.onNodeWithContentDescription("Назад").performClick()
         ui.onNodeWithText("Продолжить урок").assertExists()
         ui.onNodeWithText("Прогресс").performClick()
-        ui.onNodeWithText("1 из 37 уроков").assertExists()
+        ui.onNodeWithText("1 из 43 уроков").assertExists()
     }
 
     @Test fun freeEditorDoesNotReplaceDraftAndCheckingDoesNotChangeSandbox() {

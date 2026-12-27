@@ -1,6 +1,5 @@
 package ru.sqltraining.app
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -137,8 +136,8 @@ fun CourseScreen(
 internal fun CodeBlock(sql: String) {
     Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF0C121B)) {
         SelectionContainer {
-            Text(sql, Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
-                fontFamily = FontFamily.Monospace, fontSize = 14.sp, color = Green, lineHeight = 21.sp)
+            Text(sql, Modifier.fillMaxWidth().padding(12.dp),
+                fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Green, lineHeight = 20.sp)
         }
     }
 }
@@ -194,6 +193,10 @@ fun LessonScreen(
         Text(lesson.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Text(guide.what)
         Text(guide.why, color = Muted)
+        if (guide.metrics.isNotEmpty()) {
+            Text("Запусти запрос и сравни показатели на диаграмме. Под ней можно открыть таблицу.",
+                color = Green, style = MaterialTheme.typography.bodyMedium)
+        }
         PanelBox {
             Text("Пример · SQLite", color = Green, style = MaterialTheme.typography.labelLarge)
             CodeBlock(dialect.androidSql)
@@ -211,7 +214,11 @@ fun LessonScreen(
             message?.let { Text(it, color = Gold) }
             output?.let {
                 Text(it.message, color = Muted, fontSize = 13.sp)
-                ResultGrid(it, Modifier.fillMaxWidth().heightIn(max = 230.dp))
+                if (guide.metrics.isEmpty()) {
+                    ResultGrid(it, Modifier.fillMaxWidth().heightIn(max = 230.dp))
+                } else {
+                    MetricExplorer(it, guide.metrics)
+                }
             }
             TextButton(onClick = { onTry(dialect.androidSql) }) { Text("Изменить в редакторе →") }
         }
@@ -225,6 +232,19 @@ fun LessonScreen(
         PanelBox(Color(0xFF302B25)) {
             Text("Частая ошибка", color = Gold, style = MaterialTheme.typography.labelLarge)
             Text(guide.pitfall, style = MaterialTheme.typography.bodyMedium)
+        }
+        TextButton(onClick = { reading = !reading }) {
+            Text(if (reading) "− Свернуть разбор" else "+ Подробный разбор и примеры")
+        }
+        if (reading) LessonReadingSections(detail)
+        HorizontalDivider()
+        TextButton(onClick = { dialectOpen = !dialectOpen }) {
+            Text(if (dialectOpen) "− Свернуть сравнение" else "+ Как это пишется в SQL Server")
+        }
+        if (dialectOpen) {
+            Text(dialect.summary)
+            if (dialect.serverSql.isNotBlank()) CodeBlock(dialect.serverSql)
+            Text(dialect.warning, color = Gold)
         }
         QuickQuiz(guide)
         Text("Самостоятельная работа", style = MaterialTheme.typography.titleMedium)
@@ -241,19 +261,6 @@ fun LessonScreen(
         }
         OutlinedButton(onClick = onList, modifier = Modifier.fillMaxWidth()) { Text("Все задачи урока") }
         TextButton(onClick = { onTry("") }) { Text("Написать запрос самому") }
-        HorizontalDivider()
-        TextButton(onClick = { dialectOpen = !dialectOpen }) {
-            Text(if (dialectOpen) "− Свернуть сравнение" else "+ Как это пишется в SQL Server")
-        }
-        if (dialectOpen) {
-            Text(dialect.summary)
-            if (dialect.serverSql.isNotBlank()) CodeBlock(dialect.serverSql)
-            Text(dialect.warning, color = Gold)
-        }
-        TextButton(onClick = { reading = !reading }) {
-            Text(if (reading) "− Свернуть разбор" else "+ Подробный разбор и примеры")
-        }
-        if (reading) LessonReadingSections(detail)
         Spacer(Modifier.height(18.dp))
     }
 }
