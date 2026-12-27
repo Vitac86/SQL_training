@@ -2,6 +2,10 @@ package ru.sqltraining.app
 
 import android.content.SharedPreferences
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,8 +48,17 @@ object SavedQueryStore {
 
 private val panel = Color(0xFF1B2432)
 private val accent = Color(0xFF65D6AD)
-private val muted = Color(0xFF9BA9BC)
+private val muted = Color(0xFFB0BED0)
 
+private val tableHelp = mapOf(
+    "accounts" to "Счета. У каждого свой account_id. Даже у счёта без сделок есть строка.",
+    "instruments" to "Справочник инструментов. ticker — короткий код, instrument_id — ключ для связи со сделками и ценами.",
+    "trades" to "Сделки. Одна строка на trade_id. Номер счёта — account_id, номер инструмента — instrument_id. BUY означает покупку, SELL — продажу.",
+    "daily_prices" to "Котировки. Для пары instrument_id и price_date хранятся цена закрытия и объём торгов.",
+    "liquidity" to "Ликвидность. Соединяй с daily_prices сразу по instrument_id и price_date, иначе смешаются разные дни."
+)
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun EditorScreen(
     sql: String,
@@ -58,7 +72,7 @@ fun EditorScreen(
     exampleLesson: Lesson?,
     onReturnExampleLesson: () -> Unit,
     onStartExampleTasks: () -> Unit,
-    lessonSyntax: LessonSyntax?,
+    onSolution: () -> Unit,
     feedback: String?,
     onDismissFeedback: () -> Unit,
     schema: List<DatabaseObject>,
@@ -74,8 +88,7 @@ fun EditorScreen(
     taskNumber: Int,
     taskCount: Int,
     onNavigateTask: (PracticeTask) -> Unit,
-    onTaskList: () -> Unit,
-    onTaskLesson: () -> Unit
+    onTaskList: () -> Unit
 ) {
     var showSave by remember { mutableStateOf(false) }
     var showSaved by remember { mutableStateOf(false) }
@@ -85,7 +98,14 @@ fun EditorScreen(
     var hintStep by remember(task?.id) { mutableIntStateOf(0) }
     var showSolution by remember(task?.id) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
-    var taskExpanded by remember(task?.id) { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val anchor = remember { BringIntoViewRequester() }
+    LaunchedEffect(result, error, feedback) {
+        if (result != null || error != null || feedback != null) {
+            kotlinx.coroutines.delay(160)
+            anchor.bringIntoView()
+        }
+    }
     var editorLarge by remember { mutableStateOf(false) }
     var resultExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(result) {
@@ -102,7 +122,8 @@ fun EditorScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("SQL Playground", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Text(if (task != null || exampleLesson != null) "Исходные данные · чтение" else "Свободный редактор",
+                style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             Text("SQLite · офлайн", color = accent, fontSize = 11.sp)
         }
 
@@ -110,7 +131,7 @@ fun EditorScreen(
             Surface(color = Color(0xFF20372F), shape = RoundedCornerShape(11.dp)) {
                 Column(Modifier.fillMaxWidth().padding(10.dp)) {
                     Text(
-                        "Проба запроса · урок ${exampleLesson.id + 1}: ${exampleLesson.title}",
+                        "Проба запроса · урок ${exampleLesson.number}: ${exampleLesson.title}",
                         fontSize = 12.sp, color = accent
                     )
                     Text(
@@ -118,8 +139,8 @@ fun EditorScreen(
                         color = muted, fontSize = 11.sp
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(onClick = onReturnExampleLesson) { Text("К материалу", fontSize = 12.sp) }
-                        TextButton(onClick = onStartExampleTasks) { Text("К задачам", fontSize = 12.sp) }
+                        TextButton(enabled = !running, onClick = onReturnExampleLesson) { Text("К материалу", fontSize = 12.sp) }
+                        TextButton(enabled = !running, onClick = onStartExampleTasks) { Text("К задачам", fontSize = 12.sp) }
                     }
                 }
             }
@@ -129,148 +150,45 @@ fun EditorScreen(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            TextButton(onClick = { showSchema = true }) {
-                Icon(Icons.Default.AccountTree, null, Modifier.size(16.dp)); Text("Таблицы", fontSize = 12.sp)
+            TextButton(onClick = { showSchema = true }, contentPadding = PaddingValues(5.dp)) {
+                Icon(Icons.Default.AccountTree, null, Modifier.size(16.dp)); Text(" Таблицы", fontSize = 12.sp)
             }
-            TextButton(onClick = { saveName = ""; showSave = true }) {
-                Icon(Icons.Default.BookmarkAdd, null, Modifier.size(16.dp)); Text("Сохранить", fontSize = 12.sp)
+            TextButton(onClick = { saveName = ""; showSave = true }, contentPadding = PaddingValues(5.dp)) {
+                Icon(Icons.Default.BookmarkAdd, null, Modifier.size(16.dp)); Text(" Сохранить", fontSize = 12.sp)
             }
-            TextButton(onClick = { showSaved = true }) {
-                Icon(Icons.Default.FolderOpen, null, Modifier.size(16.dp)); Text("Мои SQL", fontSize = 12.sp)
+            TextButton(enabled = !running, contentPadding = PaddingValues(5.dp), onClick = { showSaved = true }) {
+                Icon(Icons.Default.FolderOpen, null, Modifier.size(16.dp)); Text(" Мои SQL", fontSize = 12.sp)
             }
-            TextButton(onClick = { showHistory = true }) {
-                Icon(Icons.Default.History, null, Modifier.size(16.dp)); Text("История", fontSize = 12.sp)
+            TextButton(enabled = !running, contentPadding = PaddingValues(5.dp), onClick = { showHistory = true }) {
+                Icon(Icons.Default.History, null, Modifier.size(16.dp)); Text(" История", fontSize = 12.sp)
             }
         }
 
         if (task != null) {
-            Surface(
-                color = Color(0xFF20372F),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Surface(color = Color(0xFF19332F), shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Урок ${MobileCurriculum.number(task.lessonId)}  ·  ${if (task.required) "Основная" else "Дополнительная"}  ·  $taskNumber из $taskCount",
+                        color = accent, style = MaterialTheme.typography.labelMedium)
+                    Text(task.title, style = MaterialTheme.typography.titleMedium)
+                    Text(task.description, style = MaterialTheme.typography.bodyMedium)
+                    task.hints.take(hintStep).forEachIndexed { index, hint ->
+                        Text("${index + 1}. $hint", color = Color(0xFFBED6D3), style = MaterialTheme.typography.bodySmall)
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "УРОК ${task.lessonId + 1} · ${lessons.getOrNull(task.lessonId)?.title ?: task.topic}",
-                                color = accent,
-                                fontSize = 11.sp
-                            )
-                            Text(
-                                "Задание $taskNumber/$taskCount · ID #${task.id} · ${task.difficultyName}",
-                                color = muted,
-                                fontSize = 11.sp
-                            )
-                            Text(task.title, style = MaterialTheme.typography.titleSmall)
+                        TextButton(onClick = { if (hintStep < task.hints.size) hintStep++ },
+                            enabled = hintStep < task.hints.size, contentPadding = PaddingValues(0.dp)) {
+                            Text("Подсказка $hintStep/3")
                         }
-                        TextButton(onClick = { taskExpanded = !taskExpanded }) {
-                            Icon(
-                                if (taskExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                modifier = Modifier.size(19.dp)
-                            )
-                            Text(if (taskExpanded) "Свернуть" else "Условие", fontSize = 12.sp)
-                        }
-                    }
-                    Text(
-                        task.description,
-                        fontSize = 12.sp,
-                        maxLines = if (taskExpanded) Int.MAX_VALUE else 2
-                    )
-                    Text(
-                        "Движок проверки: SQLite · синтаксис и отличия — в уроке ${task.lessonId + 1}",
-                        color = muted,
-                        fontSize = 11.sp
-                    )
-                    if (taskExpanded) {
-                        TextButton(
-                            onClick = onTaskLesson,
-                            contentPadding = PaddingValues(0.dp)
-                        ) {
-                            Text("Повторить урок ${task.lessonId + 1}", fontSize = 12.sp)
-                        }
-                    }
-                    if (taskExpanded) {
-                        Text(task.topic, color = accent, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
-                        if (lessonSyntax != null) {
-                            Surface(
-                                color = Color(0xFF293242),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(Modifier.padding(9.dp)) {
-                                    Text(
-                                        "Среда: SQLite · ${lessonSyntax.kindLabel}",
-                                        color = Color(0xFFFFD28A),
-                                        fontSize = 11.sp
-                                    )
-                                    Text(lessonSyntax.summary, fontSize = 11.sp, color = muted)
-                                    Text(
-                                        "Подробнее: «Повторить урок ${task.lessonId + 1}».",
-                                        fontSize = 11.sp,
-                                        color = accent
-                                    )
-                                }
-                            }
-                        }
-                        if (task.expectedSql.contains("LIMIT ", ignoreCase = true)) {
-                            Text(
-                                "Ограничение строк: TOP (n) — после SELECT в SQL Server; " +
-                                    "LIMIT n — в конце запроса SQLite. Тренажёр принимает оба варианта.",
-                                color = muted,
-                                fontSize = 11.sp
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(
-                                onClick = { if (hintStep < task.hints.size) hintStep++ },
-                                enabled = hintStep < task.hints.size,
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Text("Подсказка $hintStep/3", fontSize = 12.sp)
-                            }
-                            if (hintStep >= task.hints.size) {
-                                TextButton(
-                                    onClick = { showSolution = true },
-                                    contentPadding = PaddingValues(0.dp)
-                                ) {
-                                    Text("Решение", fontSize = 12.sp)
-                                }
-                            }
-                        }
-                        task.hints.take(hintStep).forEachIndexed { index, hint ->
-                            Text("${index + 1}. $hint", color = muted, fontSize = 12.sp)
+                        if (hintStep >= task.hints.size) {
+                            TextButton(onClick = { onSolution(); showSolution = true }) { Text("Разбор") }
                         }
                     }
                 }
             }
-        }
-
-        if (task != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = { previousTask?.let(onNavigateTask) },
-                    enabled = previousTask != null,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
-                    modifier = Modifier.weight(1f)
-                ) { Text("← Назад", fontSize = 12.sp) }
-                OutlinedButton(
-                    onClick = onTaskList,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
-                    modifier = Modifier.weight(1f)
-                ) { Text("К списку", fontSize = 12.sp) }
-                OutlinedButton(
-                    onClick = { nextTask?.let(onNavigateTask) },
-                    enabled = nextTask != null,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
-                    modifier = Modifier.weight(1f)
-                ) { Text("Далее →", fontSize = 12.sp) }
-            }
+        } else if (exampleLesson == null) {
+            Text("Изменения сохраняются здесь. Данные для уроков и задач остаются исходными.",
+                color = muted, style = MaterialTheme.typography.bodySmall)
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -286,30 +204,33 @@ fun EditorScreen(
         Surface(
             color = panel,
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().height(if (editorLarge) 490.dp else 300.dp)
+            modifier = Modifier.fillMaxWidth().height(if (editorLarge) 430.dp else 218.dp)
         ) {
-            SqlEditorField(sql = sql, schema = schema, onSql = onSql, modifier = Modifier.fillMaxSize())
+            SqlEditorField(sql = sql, schema = schema, onSql = onSql, enabled = !running, modifier = Modifier.fillMaxSize())
         }
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Button(onClick = onRun, enabled = !running, modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = { focus.clearFocus(); onRun() }, enabled = !running,
+                contentPadding = PaddingValues(6.dp), modifier = Modifier.weight(1f)) {
                 if (running) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 else Icon(Icons.Default.PlayArrow, null, Modifier.size(19.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Выполнить")
             }
             if (task != null) {
-                OutlinedButton(onClick = onCheck, enabled = !running) {
-                    Icon(Icons.Default.FactCheck, null, Modifier.size(17.dp))
+                Button(onClick = { focus.clearFocus(); onCheck() }, enabled = !running,
+                    modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.FactCheck, null, Modifier.size(17.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Проверить")
                 }
             }
         }
 
+        Column(Modifier.bringIntoViewRequester(anchor)) {
         if (feedback != null) {
             Surface(
                 color = if (feedback.startsWith("Верно")) Color(0xFF20372F) else Color(0xFF382F1E),
@@ -357,7 +278,7 @@ fun EditorScreen(
                         modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                         color = Color(0xFFFFB7B7),
                         fontSize = 12.sp,
-                        maxLines = 5
+                        maxLines = 14
                     )
                     IconButton(onClick = onDismissError, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Default.Close, contentDescription = "Закрыть ошибку", tint = Color(0xFFFFB7B7))
@@ -385,7 +306,9 @@ fun EditorScreen(
             }
         }
         if (result == null) {
-            Text("Напиши запрос и нажми «Выполнить».", color = muted, fontSize = 12.sp)
+            if (error == null) Text(if (task == null) "Напиши запрос и нажми «Выполнить»."
+                else "«Выполнить» покажет строки. «Проверить» сверит ответ и зачтёт задачу.",
+                color = muted, fontSize = 12.sp)
         } else {
             Text(
                 "${result.message} · ${result.elapsedMs} мс · команд: ${result.statementsExecuted}",
@@ -394,6 +317,19 @@ fun EditorScreen(
             )
             if (resultExpanded && result.columns.isNotEmpty()) {
                 ResultGrid(result, modifier = Modifier.fillMaxWidth().height(220.dp))
+            }
+        }
+        }
+        if (task != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { previousTask?.let(onNavigateTask) }, enabled = previousTask != null && !running) {
+                    Icon(Icons.Default.ChevronLeft, "Предыдущая задача")
+                }
+                TextButton(onClick = onTaskList, enabled = !running) { Text("Все задачи · $taskNumber/$taskCount") }
+                IconButton(onClick = { nextTask?.let(onNavigateTask) }, enabled = nextTask != null && !running) {
+                    Icon(Icons.Default.ChevronRight, "Следующая задача")
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -409,7 +345,7 @@ fun EditorScreen(
                     Spacer(Modifier.height(12.dp))
                     Text(task.explanation, fontSize = 13.sp)
                     Spacer(Modifier.height(8.dp))
-                    Text("Просмотр решения сам по себе не отмечает задание выполненным.", fontSize = 11.sp, color = muted)
+                    Text("Попробуй написать запрос сам. Завтра задача появится в повторении.", fontSize = 11.sp, color = muted)
                 }
             },
             confirmButton = { TextButton(onClick = { showSolution = false }) { Text("Закрыть") } }
@@ -496,8 +432,12 @@ fun EditorScreen(
                     if (schema.isEmpty()) Text("Список таблиц загружается…", color = muted)
                     schema.forEach { table ->
                         Text(table.name, color = accent, style = MaterialTheme.typography.titleSmall)
-                        Text(table.columns.joinToString(" · "), color = muted, fontSize = 12.sp)
-                        Spacer(Modifier.height(13.dp))
+                        if (task != null || exampleLesson != null) tableHelp[table.name]?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp))
+                        }
+                        Text(table.columns.joinToString(" · "), color = muted, fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall)
+                        HorizontalDivider(Modifier.padding(vertical = 11.dp))
                     }
                 }
             },
@@ -507,8 +447,8 @@ fun EditorScreen(
 }
 
 @Composable
-private fun ResultGrid(result: QueryResult, modifier: Modifier = Modifier) {
-    val cellWidth = 128.dp
+internal fun ResultGrid(result: QueryResult, modifier: Modifier = Modifier) {
+    val cellWidth = 146.dp
     val fullWidth = cellWidth * result.columns.size.coerceAtLeast(1)
     Row(modifier.horizontalScroll(rememberScrollState())) {
         LazyColumn(Modifier.width(fullWidth).fillMaxHeight()) {
@@ -520,7 +460,7 @@ private fun ResultGrid(result: QueryResult, modifier: Modifier = Modifier) {
                                 column,
                                 modifier = Modifier.width(cellWidth).padding(8.dp),
                                 color = accent, fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace, maxLines = 2
+                                fontFamily = FontFamily.Monospace
                             )
                         }
                     }
@@ -534,7 +474,6 @@ private fun ResultGrid(result: QueryResult, modifier: Modifier = Modifier) {
                             modifier = Modifier.width(cellWidth).padding(horizontal = 8.dp, vertical = 7.dp),
                             fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace,
-                            maxLines = 2,
                             color = if (value == null) muted else Color(0xFFE6EDF7)
                         )
                     }

@@ -1,42 +1,39 @@
 #!/usr/bin/env python3
-"""Guard the simplified mobile curriculum, icon and stable task IDs."""
+"""Guard content IDs, path order, core/extras and the launcher icon."""
 import json
-from collections import Counter
+import re
 from pathlib import Path
+from collections import Counter
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = ROOT / "app" / "src" / "main" / "assets"
-CODE = ROOT / "app" / "src" / "main" / "java" / "ru" / "sqltraining" / "app"
-RES = ROOT / "app" / "src" / "main" / "res"
+MAIN = ROOT / "app/src/main"
+ASSETS = MAIN / "assets"
+CODE = MAIN / "java/ru/sqltraining/app"
+RES = MAIN / "res"
+COURSE = (CODE / "Course.kt").read_text(encoding="utf-8")
+PATH = [int(n) for n in re.findall(r'Lesson\((\d+),', COURSE)]
+
 
 def main():
-    catalog = json.loads((ASSETS / "practice_tasks.json").read_text(encoding="utf-8"))
-    tasks = catalog["tasks"]
-    mobile = [t for t in tasks if 0 <= t["lessonId"] <= 20]
-    by_lesson = Counter(t["lessonId"] for t in mobile)
-
-    assert len(tasks) == 198, "The complete repository catalog must remain intact"
-    assert len(mobile) == 168, "Unexpected number of mobile SQL exercises"
-    assert len(by_lesson) == 21 and all(by_lesson[i] > 0 for i in range(21))
-    assert [t["id"] for t in tasks] == list(range(1, 199)), "Do not renumber completed task IDs"
-
-    curriculum = (CODE / "MobileCurriculum.kt").read_text(encoding="utf-8")
-    assert "LAST_LESSON = 20" in curriculum
-    assert "assigned.all { it.id in completedTaskIds }" in curriculum
-    app = (CODE / "MainActivity.kt").read_text(encoding="utf-8")
-    assert "MobileCurriculum.masteredLessons(practiceTasks, completedTasks)" in app
-    assert "Отметить теорию изученной" not in app
-    assert "Написать запрос самому" in app
-    assert "Продолжить обучение" in (CODE / "SqlPlayground.kt").read_text(encoding="utf-8")
-    assert "onReturnExampleLesson" in app and "onStartExampleTasks" in app
-
-    icon = (RES / "drawable-nodpi" / "sql_slime.webp").read_bytes()
+    tasks = json.loads((ASSETS / "practice_tasks.json").read_text(encoding="utf-8"))["tasks"]
+    assert len(PATH) == 37 and set(PATH) == set(range(40)) - {21, 22, 23}
+    assert PATH[:4] == [0, 1, 32, 2] and PATH[-4:] == [36, 37, 38, 39]
+    assert [t["id"] for t in tasks] == list(range(1, len(tasks) + 1))
+    assert len(tasks) >= 243 and set(t["lessonId"] for t in tasks) == set(PATH)
+    counts = Counter()
+    for lesson in PATH:
+        core = [t for t in tasks if t["lessonId"] == lesson and "core" in t]
+        assert 3 <= len(core) <= 5, f"Unbalanced core in lesson {lesson}"
+        assert sorted(t["core"] for t in core) == list(range(1, len(core) + 1)), lesson
+        counts[lesson] = len(core)
+    first = sorted([t for t in tasks if t["lessonId"] == 0 and "core" in t], key=lambda t: t["core"])
+    assert [t["id"] for t in first] == [199, 200, 10, 201]
+    icon = (RES / "drawable-nodpi/sql_slime.webp").read_bytes()
     assert len(icon) > 1000 and icon[:4] == b"RIFF" and icon[8:12] == b"WEBP"
-    assert (RES / "mipmap-anydpi-v26" / "ic_launcher.xml").exists()
-    manifest = (ROOT / "app" / "src" / "main" / "AndroidManifest.xml").read_text()
-    assert 'android:icon="@mipmap/ic_launcher"' in manifest
-    print(f"PASS: 21 sequential lessons, {len(mobile)} mobile tasks, original {len(tasks)} IDs preserved")
-    print(f"PASS: automatic mastery, practice navigation and slime SQL launcher icon")
+    assert (RES / "mipmap-anydpi-v26/ic_launcher.xml").exists()
+    assert 'android:icon="@mipmap/ic_launcher"' in (MAIN / "AndroidManifest.xml").read_text()
+    print(f"PASS: {len(PATH)} lessons, {sum(counts.values())} core + {len(tasks)-sum(counts.values())} optional tasks")
+
 
 if __name__ == "__main__":
     main()

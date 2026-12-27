@@ -18,8 +18,10 @@ data class PracticeTask(
     val difficulty: Int,
     val lessonId: Int,
     val hints: List<String>,
-    val explanation: String
+    val explanation: String,
+    val core: Int? = null
 ) {
+    val required get() = core != null
     val difficultyName: String get() = when (difficulty) {
         1 -> "Базовый"
         2 -> "Средний"
@@ -55,7 +57,8 @@ object PracticeCatalog {
                 difficulty = item.getInt("difficulty"),
                 lessonId = item.getInt("lessonId"),
                 hints = hints,
-                explanation = item.getString("explanation")
+                explanation = item.getString("explanation"),
+                core = item.optInt("core", 0).takeIf { it > 0 }
             )
         }
         return tasks.sortedBy(PracticeTask::id)
@@ -69,10 +72,12 @@ object PracticeCatalog {
  */
 object PracticePath {
     fun ordered(tasks: List<PracticeTask>): List<PracticeTask> =
-        tasks.sortedWith(compareBy<PracticeTask> { it.lessonId }.thenBy { it.difficulty }.thenBy { it.id })
+        tasks.sortedWith(compareBy<PracticeTask> { MobileCurriculum.number(it.lessonId) }
+            .thenBy { it.core ?: Int.MAX_VALUE }
+            .thenBy { it.difficulty }.thenBy { it.id })
 
     fun forLesson(tasks: List<PracticeTask>, lessonId: Int): List<PracticeTask> =
-        ordered(tasks).filter { it.lessonId == lessonId }
+        ordered(tasks.filter { it.lessonId == lessonId })
 
     fun position(tasks: List<PracticeTask>, taskId: Int): Int =
         ordered(tasks).indexOfFirst { it.id == taskId }

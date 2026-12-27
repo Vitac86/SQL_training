@@ -36,7 +36,7 @@ private val keywords = setOf(
     "SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "NULL", "IS", "IN", "BETWEEN",
     "LIKE", "DISTINCT", "TOP", "LIMIT", "ORDER", "BY", "ASC", "DESC",
     "GROUP", "HAVING", "JOIN", "INNER", "LEFT", "RIGHT", "OUTER", "ON", "AS",
-    "UNION", "ALL", "CASE", "WHEN", "THEN", "ELSE", "END",
+    "UNION", "ALL", "EXCEPT", "INTERSECT", "RECURSIVE", "UNBOUNDED", "FOLLOWING", "CASE", "WHEN", "THEN", "ELSE", "END",
     "WITH", "OVER", "PARTITION", "ROWS", "CURRENT", "ROW", "PRECEDING",
     "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE",
     "CREATE", "TABLE", "PRIMARY", "KEY", "FOREIGN", "REFERENCES", "CHECK", "DEFAULT",
@@ -45,7 +45,7 @@ private val keywords = setOf(
 private val functions = setOf(
     "COUNT", "SUM", "MIN", "MAX", "AVG", "ROUND", "COALESCE", "NULLIF",
     "IFNULL", "LAG", "LEAD", "ROW_NUMBER", "RANK", "DENSE_RANK",
-    "LENGTH", "SUBSTR", "CAST", "DATE", "STRFTIME", "ABS", "TRIM", "UPPER", "LOWER"
+    "LENGTH", "SUBSTR", "CAST", "DATE", "STRFTIME", "JULIANDAY", "ABS", "TRIM", "UPPER", "LOWER"
 )
 
 /** Colors are applied without changing the text length, so selection offsets stay correct. */
@@ -121,7 +121,8 @@ fun SqlEditorField(
     sql: String,
     schema: List<DatabaseObject>,
     onSql: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     var value by remember { mutableStateOf(TextFieldValue(sql, selection = TextRange(sql.length))) }
     LaunchedEffect(sql) {
@@ -154,8 +155,10 @@ fun SqlEditorField(
     }
 
     fun insert(completion: String) {
-        val updated = value.text.substring(0, start) + completion + value.text.substring(cursor)
-        val next = TextFieldValue(updated, selection = TextRange(start + completion.length))
+        val from = if (value.selection.collapsed) start else value.selection.min
+        val to = if (value.selection.collapsed) cursor else value.selection.max
+        val updated = value.text.replaceRange(from, to, completion)
+        val next = TextFieldValue(updated, selection = TextRange(from + completion.length))
         value = next
         onSql(next.text)
     }
@@ -176,6 +179,7 @@ fun SqlEditorField(
             Box(Modifier.weight(1f).horizontalScroll(xScroll)) {
                 BasicTextField(
                     value = value,
+                    enabled = enabled,
                     onValueChange = { value = it; onSql(it.text) },
                     modifier = Modifier.widthIn(min = 290.dp),
                     textStyle = TextStyle(
@@ -203,6 +207,7 @@ fun SqlEditorField(
         ) {
             suggestions.forEach { word ->
                 AssistChip(
+                    enabled = enabled,
                     onClick = { insert(word) },
                     label = { Text(word, fontSize = 11.sp, maxLines = 1) }
                 )

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
+from verify_mobile_course import PATH
+from verify_practice import fixture
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,14 +18,24 @@ def main() -> None:
     assert content["version"] == dialects["version"] == 1
     chapters = content["lessons"]
     differences = dialects["lessons"]
-    assert len(chapters) == len(differences) == 32, "Every course lesson requires both resources"
-    assert [row["id"] for row in chapters] == list(range(32))
-    assert [row["id"] for row in differences] == list(range(32))
+    assert len(chapters) == len(differences) == 40, "Every course lesson requires both resources"
+    assert [row["id"] for row in chapters] == list(range(40))
+    assert [row["id"] for row in differences] == list(range(40))
     assert "SQLite" in dialects["globalNotice"] and "SQL Server" in dialects["globalNotice"]
     origin_cache: dict[str, str] = {}
     total_sections = source_sections = total_code = 0
+    guides = json.loads((ASSETS / "lesson_guides.json").read_text(encoding="utf-8"))["guides"]
+    conn = fixture()
     for chapter, dialect in zip(chapters, differences):
         id_ = chapter["id"]
+        if id_ in PATH:
+            guide = guides[id_]
+            assert guide["id"] == id_
+            assert all(guide[k].strip() for k in ("what", "why", "pitfall", "question", "answer"))
+            assert len(guide["choices"]) == len(set(guide["choices"])) == 3 and all(guide["choices"])
+            assert dialect["serverSql"].strip()
+            result = conn.execute(dialect["androidSql"]).fetchmany(501)
+            assert 0 < len(result) <= 500, (id_, len(result))
         parts = chapter["sections"]
         assert len(parts) >= 2, f"Lesson {id_} lacks detailed sections"
         characters = sum(len(p["markdown"]) for p in parts)
@@ -48,12 +61,15 @@ def main() -> None:
                 source_sections += 1
             else:
                 assert part["source"] == "Дополнение мобильного курса"
+                if id_ in PATH:
+                    for sql in re.findall(r"```sql\n(.*?)```", part["markdown"], flags=re.S):
+                        conn.executescript(sql)
     assert total_sections >= 150 and source_sections >= 100
     print(
-        f"PASS: 32 detailed lessons, {total_sections} sections, "
+        f"PASS: {len(chapters)} detailed lessons, {total_sections} sections, "
         f"{source_sections} verbatim desktop excerpts and {total_code} code examples."
     )
-    print("All 32 lessons have explicit SQLite / SQL Server differences and checked sources.")
+    print(f"PASS: {len(PATH)} quizzes and runnable SQLite examples, all desktop sources checked")
 
 
 if __name__ == "__main__":

@@ -3,628 +3,362 @@ package ru.sqltraining.app
 import android.content.SharedPreferences
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.time.LocalDate
 
-private val Bg=Color(0xFF10151F)
-private val Panel=Color(0xFF1B2432)
-private val Green=Color(0xFF65D6AD)
-private val Muted=Color(0xFF9BA9BC)
+class MainActivity : ComponentActivity() {
+    private val db by lazy { SqlDatabase(applicationContext) }
 
-class MainActivity:ComponentActivity(){
- override fun onCreate(savedInstanceState:Bundle?){
-  super.onCreate(savedInstanceState)
-  val db=SqlDatabase(this)
-  val prefs=getSharedPreferences("sql_trainer_state",MODE_PRIVATE)
-  setContent{TrainerApp(db,prefs)}
- }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("sql_trainer_state", MODE_PRIVATE)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = Green, onPrimary = Bg, background = Bg, surface = Panel,
+                onBackground = Color(0xFFEAF0F7), onSurface = Color(0xFFEAF0F7),
+                secondary = Muted, surfaceVariant = Color(0xFF273244),
+                secondaryContainer = Color(0xFF24483F), onSecondaryContainer = Green
+            )) {
+                val context = LocalContext.current.applicationContext
+                val data by produceState<LearningData?>(null) {
+                    value = withContext(Dispatchers.IO) {
+                        LearningData(MobileCurriculum.tasks(PracticeCatalog.load(context)),
+                            CourseContentStore.load(context), LessonGuides.load(context))
+                    }
+                }
+                val course = data
+                if (course == null) {
+                    Surface(Modifier.fillMaxSize(), color = Bg) {
+                        Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    }
+                } else TrainerApp(db, prefs, course)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        db.close()
+    }
 }
+
+data class LearningData(val tasks: List<PracticeTask>, val content: CourseContent, val guides: Map<Int, LessonGuide>)
+
+private enum class Tab(val label: String) { COURSE("Курс"), TASKS("Задачи"), SQL("SQL"), STATS("Прогресс") }
+private const val DEFAULT_SQL = "SELECT ticker, name, currency\nFROM instruments\nORDER BY ticker;"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TrainerApp(db:SqlDatabase,prefs:SharedPreferences){
- var tab by remember{mutableIntStateOf(0)}
- val defaultSql = """SELECT ticker, name, currency
-FROM instruments
-ORDER BY ticker;""".trimIndent()
- var sql by remember { mutableStateOf(prefs.getString("editor_sql", defaultSql) ?: defaultSql) }
- var result by remember{mutableStateOf<QueryResult?>(null)}
- var error by remember{mutableStateOf<String?>(null)}
- var running by remember{mutableStateOf(false)}
- var history by remember{mutableStateOf(runCatching{val j=JSONArray(prefs.getString("history","[]"));(0 until j.length()).map{j.getString(it)}}.getOrDefault(emptyList()))}
- var completedTasks by remember{mutableStateOf((prefs.getStringSet("completed_tasks",emptySet())?:emptySet()).mapNotNull{it.toIntOrNull()}.toSet())}
- var schema by remember { mutableStateOf(emptyList<DatabaseObject>()) }
- var savedQueries by remember { mutableStateOf(SavedQueryStore.load(prefs)) }
- var showResetDialog by remember { mutableStateOf(false) }
- var showSettingsMenu by remember { mutableStateOf(false) }
- var showGithubUpdates by remember { mutableStateOf(false) }
- var selectedLesson by remember{mutableStateOf<Lesson?>(null)}
- var exampleLessonId by remember { mutableStateOf<Int?>(null) }
- var activeTask by remember{mutableStateOf<PracticeTask?>(null)}
- var taskFeedback by remember{mutableStateOf<String?>(null)}
- var practiceFocusLessonId by remember { mutableStateOf<Int?>(null) }
- var taskDrafts by remember { mutableStateOf(PracticeDraftStore.load(prefs)) }
- val context = LocalContext.current
- val allPracticeTasks = remember(context) { PracticeCatalog.load(context) }
- val practiceTasks = remember(allPracticeTasks) { MobileCurriculum.tasks(allPracticeTasks) }
- val completed = MobileCurriculum.masteredLessons(practiceTasks, completedTasks)
- val courseContent = remember(context) { CourseContentStore.load(context) }
- val scope= rememberCoroutineScope()
- val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+fun TrainerApp(db: SqlDatabase, prefs: SharedPreferences, data: LearningData) {
+    val tasks = data.tasks
+    val scope = rememberCoroutineScope()
+    val states = rememberSaveableStateHolder()
+    var tab by rememberSaveable { mutableStateOf(Tab.COURSE) }
+    var lessonId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var taskId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var exampleId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var focus by rememberSaveable { mutableStateOf<Int?>(null) }
+    var retry by rememberSaveable { mutableStateOf(false) }
+    var labs by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var updates by remember { mutableStateOf(false) }
+    var reset by remember { mutableStateOf(false) }
+    var sql by rememberSaveable { mutableStateOf(prefs.getString("editor_sql", DEFAULT_SQL) ?: DEFAULT_SQL) }
+    var result by remember { mutableStateOf<QueryResult?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    var running by remember { mutableStateOf(false) }
+    var schema by remember { mutableStateOf(emptyList<DatabaseObject>()) }
+    var trainingSchema by remember { mutableStateOf(emptyList<DatabaseObject>()) }
+    var saved by remember { mutableStateOf(SavedQueryStore.load(prefs)) }
+    var drafts by remember { mutableStateOf(PracticeDraftStore.load(prefs)) }
+    var history by remember { mutableStateOf(runCatching {
+        val json = JSONArray(prefs.getString("history", "[]"))
+        (0 until json.length()).map(json::getString)
+    }.getOrDefault(emptyList())) }
+    var solved by remember { mutableStateOf(prefs.getStringSet("completed_tasks", emptySet())
+        .orEmpty().mapNotNull { it.toIntOrNull() }.toSet()) }
+    var reviews by remember { mutableStateOf(ReviewStore.load(prefs)) }
+    var today by remember { mutableLongStateOf(LocalDate.now().toEpochDay()) }
+    val done = remember(solved, tasks) { MobileCurriculum.masteredLessons(tasks, solved) }
+    val active = tasks.firstOrNull { it.id == taskId }
+    val lesson = lessonId?.let(MobileCurriculum::lesson)
+    val example = exampleId?.let(MobileCurriculum::lesson)
+    val editor = active != null || example != null || tab == Tab.SQL
+    val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val snack = remember { SnackbarHostState() }
 
- fun openPracticeTask(task: PracticeTask) {
-   activeTask?.let { previous -> taskDrafts = taskDrafts + (previous.id to sql) }
-   activeTask = task
-   exampleLessonId = null
-   sql = taskDrafts[task.id] ?: task.starter
-   selectedLesson = null
-   taskFeedback = null
-   result = null
-   error = null
-   practiceFocusLessonId = task.lessonId
-   tab = 2
- }
-
-
- LaunchedEffect(completedTasks){prefs.edit().putStringSet("completed_tasks",completedTasks.map{it.toString()}.toSet()).apply()}
- LaunchedEffect(history){prefs.edit().putString("history",JSONArray(history).toString()).apply()}
- LaunchedEffect(sql) { prefs.edit().putString("editor_sql", sql).apply() }
- LaunchedEffect(savedQueries) { SavedQueryStore.save(prefs, savedQueries) }
- LaunchedEffect(taskDrafts) {
-   delay(400)
-   PracticeDraftStore.save(prefs, taskDrafts)
- }
-
- LaunchedEffect(Unit) {
-   try { schema = db.schema() }
-   catch (e: Exception) { error = SqlErrors.explain(e.message ?: "Не удалось загрузить схему БД") }
- }
-
- MaterialTheme(colorScheme=darkColorScheme(primary=Green,onPrimary=Bg,background=Bg,surface=Panel,onBackground=Color(0xFFEAF0F7),onSurface=Color(0xFFEAF0F7),secondary=Muted,surfaceVariant=Color(0xFF273244))){
-  Scaffold(
-   containerColor=Bg,
-   topBar={TopAppBar(title={
-      Row(verticalAlignment=Alignment.CenterVertically) {
-        Image(
-          painter=painterResource(R.drawable.sql_slime),
-          contentDescription=null,
-          modifier=Modifier.size(38.dp)
-        )
-        Spacer(Modifier.width(10.dp))
-        Column {
-          Text("SQL TRAINER",style=MaterialTheme.typography.titleMedium)
-          Text("OFFLINE SQL LAB • v0.8.0",color=Muted,fontSize=10.sp)
+    LaunchedEffect(Unit) {
+        trainingSchema = db.trainingSchema()
+        try { schema = db.schema() } catch (e: Exception) { snack.showSnackbar(e.message ?: "Ошибка схемы") }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            today = LocalDate.now().toEpochDay()
+            delay(60_000)
         }
-      }
-    },
-    actions={
-        TextButton(onClick={showGithubUpdates=true}) {
-            Icon(Icons.Default.SystemUpdate,contentDescription=null,modifier=Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("Обновить",fontSize=12.sp)
+    }
+    LaunchedEffect(solved) {
+        prefs.edit().putStringSet("completed_tasks", solved.map(Int::toString).toSet()).apply()
+    }
+    LaunchedEffect(reviews) { ReviewStore.save(prefs, reviews) }
+    LaunchedEffect(history) { prefs.edit().putString("history", JSONArray(history).toString()).apply() }
+    LaunchedEffect(saved) { SavedQueryStore.save(prefs, saved) }
+    LaunchedEffect(drafts) { delay(350); PracticeDraftStore.save(prefs, drafts) }
+    DisposableEffect(prefs) {
+        onDispose { PracticeDraftStore.save(prefs, drafts) }
+    }
+
+    fun clearOutput() { result = null; feedback = null; error = null }
+    fun edit(text: String) {
+        if (text == sql) return
+        sql = text
+        clearOutput()
+        when {
+            taskId != null && !retry -> drafts = drafts + (taskId!! to text)
+            taskId == null && exampleId == null -> prefs.edit().putString("editor_sql", text).apply()
         }
-        Box {
-            IconButton(onClick={showSettingsMenu=true}) {
-                Icon(Icons.Default.MoreVert,"Настройки")
-            }
-            DropdownMenu(
-                expanded=showSettingsMenu,
-                onDismissRequest={showSettingsMenu=false}
-            ) {
-                DropdownMenuItem(
-                    text={Text("Сбросить учебную БД")},
-                    onClick={showSettingsMenu=false;showResetDialog=true},
-                    enabled=!running,
-                    leadingIcon={Icon(Icons.Default.DeleteOutline,null)}
-                )
-            }
+    }
+    fun go(destination: Tab) {
+        tab = destination
+        lessonId = null
+        taskId = null
+        exampleId = null
+        focus = null
+        labs = false
+        retry = false
+        sql = prefs.getString("editor_sql", DEFAULT_SQL) ?: DEFAULT_SQL
+        clearOutput()
+    }
+    fun list(id: Int) { go(Tab.TASKS); focus = id }
+    fun open(task: PracticeTask, review: Boolean = false) {
+        val origin = tab
+        go(if (review && origin == Tab.STATS) Tab.STATS else Tab.TASKS)
+        taskId = task.id
+        retry = review
+        sql = if (review) "" else drafts[task.id] ?: task.starter
+    }
+    fun nextLesson(id: Int) {
+        go(Tab.COURSE)
+        lessonId = MobileCurriculum.nextUnfinishedLesson(id, tasks, solved)?.id
+            ?: MobileCurriculum.firstUnfinishedLesson(tasks, solved)?.id
+    }
+    fun startTasks(id: Int) {
+        val next = MobileCurriculum.nextUnsolvedTaskOfLesson(id, tasks, solved)
+        if (next != null) open(next) else list(id)
+    }
+    fun back() {
+        when {
+            running -> Unit
+            labs -> labs = false
+            lessonId != null -> lessonId = null
+            example != null -> { go(Tab.COURSE); lessonId = example.id }
+            active != null -> if (retry && tab == Tab.STATS) go(Tab.STATS) else list(active.lessonId)
+            focus != null -> go(Tab.TASKS)
+            else -> go(Tab.COURSE)
         }
-    },
-    colors=TopAppBarDefaults.topAppBarColors(containerColor=Bg))},
-   bottomBar={
-       if (!imeOpen) {
-         NavigationBar(containerColor=Panel){
-           listOf("Курс","Практика","SQL","Прогресс").forEachIndexed { i,label ->
-             NavigationBarItem(
-               selected=tab==i,
-               onClick={tab=i;selectedLesson=null;if(i==1)practiceFocusLessonId=null},
-               icon={Icon(listOf(Icons.Default.School,Icons.Default.FitnessCenter,Icons.Default.Code,Icons.Default.Insights)[i],label)},
-               label={Text(label)}
-             )
-           }
-         }
-       }
-   }
-  ){padding->Box(Modifier.fillMaxSize().padding(padding)){
-   when(tab){
-    0->CourseScreen(
-      done=completed,
-      tasks=practiceTasks,
-      taskDone=completedTasks,
-      onOpen={selectedLesson=it;exampleLessonId=null;tab=2},
-      onContinue={lesson->selectedLesson=lesson;exampleLessonId=null;tab=2},
-      onPractice={lessonId->practiceFocusLessonId=lessonId;tab=1;selectedLesson=null}
-    )
-    1->PracticeScreen(
-      tasks=practiceTasks,
-      activeId=activeTask?.id,
-      completed=completedTasks,
-      completedLessons=completed,
-      focusLessonId=practiceFocusLessonId,
-      onOpen={task->openPracticeTask(task)},
-      onOpenLesson={lesson->selectedLesson=lesson;exampleLessonId=null;tab=2}
-    )
-    2 -> if (selectedLesson != null) {
-       LessonScreen(
-         lesson = selectedLesson!!,
-         detail = courseContent.detail[selectedLesson!!.id],
-         dialect = courseContent.syntax[selectedLesson!!.id],
-         practiceCount = practiceTasks.count { it.lessonId == selectedLesson!!.id },
-         completedCount = practiceTasks.count { it.lessonId == selectedLesson!!.id && it.id in completedTasks },
-         onBack = { selectedLesson = null; tab=0 },
-         onTry = { example ->
-           activeTask?.let { t -> taskDrafts = taskDrafts + (t.id to sql) }
-           exampleLessonId = selectedLesson!!.id
-           sql = example
-           selectedLesson = null
-           activeTask = null
-           taskFeedback = null
-           result = null
-           error = null
-         },
-         onPractice = {
-           val forLesson = PracticePath.forLesson(practiceTasks, selectedLesson!!.id)
-           val next = forLesson.firstOrNull { it.id !in completedTasks } ?: forLesson.firstOrNull()
-           if (next != null) openPracticeTask(next)
-         },
-         onContinue = {
-           val next = MobileCurriculum.nextUnfinishedLesson(
-             selectedLesson!!.id, practiceTasks, completedTasks
-           )
-           if (next != null) selectedLesson = next else { selectedLesson = null; tab = 0 }
-         }
-       )
-     } else {
-       EditorScreen(
-         sql = sql,
-         onSql = {
-           sql = it
-           activeTask?.let { t -> taskDrafts = taskDrafts + (t.id to it) }
-           taskFeedback = null
-           error = null
-         },
-         result = result,
-         error = error,
-         onDismissError = { error = null },
-         running = running,
-         history = history,
-         task = activeTask,
-         exampleLesson = exampleLessonId?.let { id -> MobileCurriculum.courseLessons().firstOrNull { it.id == id } },
-         onReturnExampleLesson = {
-           exampleLessonId?.let { id ->
-             selectedLesson = MobileCurriculum.courseLessons().firstOrNull { it.id == id }
-           }
-         },
-         onStartExampleTasks = {
-           exampleLessonId?.let { id ->
-             val task = MobileCurriculum.nextUnsolvedTaskOfLesson(id, practiceTasks, completedTasks)
-                 ?: PracticePath.forLesson(practiceTasks,id).firstOrNull()
-             if (task != null) openPracticeTask(task)
-           }
-         },
-         lessonSyntax = activeTask?.let { courseContent.syntax[it.lessonId] },
-         feedback = taskFeedback,
-         onDismissFeedback = { taskFeedback = null },
-         schema = schema,
-         savedQueries = savedQueries,
-         onSave = { query ->
-           savedQueries = (listOf(query) + savedQueries.filterNot { it.name.equals(query.name, ignoreCase = true) }).take(100)
-         },
-         onDeleteSaved = { name -> savedQueries = savedQueries.filterNot { it.name == name } },
-         onHistory = { sql = it; taskFeedback = null; error = null },
-         onRun = {
-           scope.launch {
-             running = true; error = null; taskFeedback = null
-             try {
-               result = db.run(sql)
-               schema = db.schema()
-               history = (listOf(sql) + history.filterNot { it == sql }).take(50)
-             } catch (e: Exception) {
-               error = e.message ?: "Ошибка SQL"
-             } finally { running = false }
-           }
-         },
-         onCheck = {
-           scope.launch {
-             val chosen = activeTask
-             if (chosen != null) {
-               running = true; error = null; taskFeedback = null
-               try {
-                 val assessment = db.assess(sql, chosen.expectedSql)
-                 result = assessment.actual
-                 taskFeedback = assessment.feedback
-                 if (assessment.correct) {
-                   val newCompleted = completedTasks + chosen.id
-                   completedTasks = newCompleted
-                   if (chosen.lessonId in MobileCurriculum.masteredLessons(practiceTasks, newCompleted)) {
-                     taskFeedback = "Верно! Все задачи урока решены — он освоен автоматически."
-                   }
-                 }
-                 history = (listOf(sql) + history.filterNot { it == sql }).take(50)
-               } catch (e: Exception) {
-                 error = e.message ?: "Ошибка SQL"
-               } finally { running = false }
-             }
-           }
-         },
-         onNextTask = {
-           activeTask?.let { current ->
-             val next = MobileCurriculum.nextUnsolvedTaskOfLesson(
-               current.lessonId, practiceTasks, completedTasks
-             )
-             if (next != null) openPracticeTask(next)
-             else {
-               val lesson = MobileCurriculum.nextUnfinishedLesson(
-                 current.lessonId, practiceTasks, completedTasks
-               )
-               if (lesson != null) {
-                 selectedLesson = lesson
-                 exampleLessonId = null
-                 activeTask = null
-                 taskFeedback = null
-                 result = null
-                 error = null
-                 tab = 2
-               } else { tab = 0; activeTask = null }
-             }
-           }
-         },
-         previousTask = activeTask?.let { PracticePath.previous(practiceTasks, it.id) },
-         nextTask = activeTask?.let { PracticePath.next(practiceTasks, it.id) },
-         taskNumber = activeTask?.let { task ->
-           PracticePath.forLesson(practiceTasks, task.lessonId).indexOfFirst { it.id == task.id } + 1
-         } ?: 0,
-         taskCount = activeTask?.let { PracticePath.forLesson(practiceTasks, it.lessonId).size } ?: 0,
-         onNavigateTask = { task -> openPracticeTask(task) },
-         onTaskList = {
-           practiceFocusLessonId = activeTask?.lessonId
-           tab = 1
-         },
-         onTaskLesson = {
-           activeTask?.let { task ->
-             selectedLesson = MobileCurriculum.courseLessons().firstOrNull { it.id == task.lessonId }
-             tab = 2
-           }
-         }
-       )
-     }
-     else->ProgressScreen(
-       done=completed,
-       taskDone=completedTasks,
-       tasks=practiceTasks,
-       historyCount=history.size,
-       onOpenLesson={lesson->selectedLesson=lesson;exampleLessonId=null;tab=2},
-       onOpenPractice={lessonId->practiceFocusLessonId=lessonId;tab=1;selectedLesson=null},
-       onReset={completedTasks=emptySet();history=emptyList()}
-     )
-   }
-  }}
-  if (showGithubUpdates) {
-    GithubUpdateDialog(onClose = { showGithubUpdates = false })
-  }
-  if (showResetDialog) {
-    AlertDialog(
-      onDismissRequest = { showResetDialog = false },
-      title = { Text("Сбросить учебную базу?") },
-      text = { Text("Все изменения данных и созданные тобой таблицы будут удалены. История, прогресс и сохранённые запросы останутся.") },
-      confirmButton = {
-        TextButton(onClick = {
-          showResetDialog = false
-          scope.launch {
-            running = true
+    }
+    fun schedule(id: Int) { reviews = reviews + (id to Review.tomorrow(today)) }
+    fun execute(check: Boolean) {
+        if (running) return
+        val submitted = sql
+        running = true
+        clearOutput()
+        scope.launch {
             try {
-              db.reset()
-              schema = db.schema()
-              result = null
-              error = null
-              taskFeedback = null
+                if (check && active != null) {
+                    val assessment = db.assess(submitted, active.expectedSql)
+                    result = assessment.actual
+                    feedback = assessment.feedback
+                    if (assessment.correct) {
+                        val wasMastered = active.lessonId in done
+                        solved = solved + active.id
+                        reviews[active.id]?.let { reviews = reviews + (active.id to it.passed(today)) }
+                        if (!wasMastered && active.lessonId in MobileCurriculum.masteredLessons(tasks, solved)) {
+                            feedback = "Верно! Все основные задачи урока решены."
+                        }
+                    } else schedule(active.id)
+                } else if (active != null || example != null) {
+                    result = db.preview(submitted)
+                } else {
+                    result = db.run(submitted)
+                    schema = db.schema()
+                }
+                history = (listOf(submitted) + history.filterNot { it == submitted }).take(50)
             } catch (e: Exception) {
-              error = SqlErrors.explain(e.message ?: "Не удалось сбросить базу")
-              tab = 2
+                if (check && active != null) schedule(active.id)
+                error = e.message ?: "Ошибка SQL"
             } finally { running = false }
-          }
-        }) { Text("Сбросить") }
-      },
-      dismissButton = { TextButton(onClick = { showResetDialog = false }) { Text("Отмена") } }
-    )
-  }
- }
-}
-
-@Composable
-fun CourseScreen(
-    done: Set<Int>,
-    tasks: List<PracticeTask>,
-    taskDone: Set<Int>,
-    onOpen: (Lesson) -> Unit,
-    onPractice: (Int) -> Unit,
-    onContinue: (Lesson) -> Unit
-) {
-    val mobileLessons = MobileCurriculum.courseLessons()
-    val next = MobileCurriculum.firstUnfinishedLesson(tasks, taskDone)
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Text("Курс SQL", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "Материал → свой запрос → задачи → следующий урок. " +
-                "Урок засчитывается автоматически, когда решены все его задачи.",
-            fontSize = 12.sp, color = Muted
-        )
-        Text(
-            "Освоено ${done.size} из ${mobileLessons.size} уроков · " +
-                "${taskDone.count { id -> tasks.any { it.id == id } }} из ${tasks.size} задач",
-            color = Muted, fontSize = 12.sp
-        )
-        LinearProgressIndicator(
-            progress = {
-                if (mobileLessons.isEmpty()) 0f else done.size.toFloat() / mobileLessons.size
-            },
-            modifier = Modifier.fillMaxWidth(), color = Green
-        )
-        Button(
-            onClick = { next?.let(onContinue) },
-            enabled = next != null,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(if (next == null) "Мобильный курс завершён" else "Продолжить — урок ${next.id + 1}")
-        }
-        Text("Уроки", style = MaterialTheme.typography.titleMedium)
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(mobileLessons, key = { it.id }) { lesson ->
-                val forLesson = PracticePath.forLesson(tasks, lesson.id)
-                val solved = forLesson.count { it.id in taskDone }
-                val mastered = lesson.id in done
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Panel),
-                    shape = RoundedCornerShape(13.dp)
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    "Урок ${lesson.id + 1}. ${lesson.title}",
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                Text(
-                                    if (mastered) "Освоен автоматически"
-                                    else "$solved из ${forLesson.size} задач решено",
-                                    color = if (mastered) Green else Muted, fontSize = 12.sp
-                                )
-                            }
-                            Icon(
-                                if (mastered) Icons.Default.CheckCircle else Icons.Default.ChevronRight,
-                                null,
-                                tint = if (mastered) Green else Muted
-                            )
-                        }
-                        Row {
-                            TextButton(onClick = { onOpen(lesson) }) { Text("Материал", fontSize = 12.sp) }
-                            TextButton(
-                                onClick = { onPractice(lesson.id) },
-                                enabled = forLesson.isNotEmpty()
-                            ) { Text("Задачи (${forLesson.size})", fontSize = 12.sp) }
-                        }
-                    }
-                }
-            }
         }
     }
-}
-
-@Composable
-fun LessonScreen(
-    lesson: Lesson,
-    detail: DetailedLesson?,
-    dialect: LessonSyntax?,
-    practiceCount: Int,
-    completedCount: Int,
-    onBack: () -> Unit,
-    onTry: (String) -> Unit,
-    onPractice: () -> Unit,
-    onContinue: () -> Unit
-) {
-    val androidExample = dialect?.androidSql?.takeIf { it.isNotBlank() } ?: lesson.example
-    val mastered = practiceCount > 0 && completedCount == practiceCount
-    val chapterScroll = key(lesson.id) { rememberScrollState() }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(chapterScroll).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        TextButton(onClick = onBack) { Text("← К программе") }
-        Text("Урок ${lesson.id + 1} · ${lesson.title}", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            if (mastered) "Урок освоен: все $practiceCount задач решены"
-            else "Прогресс: $completedCount из $practiceCount задач",
-            fontSize = 12.sp, color = if (mastered) Green else Muted
-        )
-        Text("1. Изучи материал", style = MaterialTheme.typography.titleLarge)
-        if (detail != null) {
-            LessonReadingSections(detail)
-        } else {
-            Text("Материал этой главы отсутствует.", color = Muted)
-        }
-        HorizontalDivider()
-        Text("2. Попробуй запрос самостоятельно", style = MaterialTheme.typography.titleLarge)
-        Text(
-            "На телефоне работает SQLite. Текст T-SQL для SQL Server в материале " +
-                "отмечен отдельно. Ниже — исполняемый вариант для Android.",
-            color = Muted, fontSize = 12.sp
-        )
-        if (dialect != null) {
-            Surface(color = Color(0xFF293242), shape = RoundedCornerShape(11.dp)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(dialect.kindLabel, color = Color(0xFFFFD28A), fontSize = 12.sp)
-                    Text(dialect.summary, fontSize = 12.sp)
-                    Text(dialect.warning, fontSize = 12.sp, color = Color(0xFFFFD28A))
-                    if (dialect.serverSql.isNotBlank()) {
-                        Text("SQL Server / SSMS", color = Muted, fontSize = 11.sp)
-                        Text(
-                            dialect.serverSql,
-                            fontFamily = FontFamily.Monospace, fontSize = 12.sp,
-                            modifier = Modifier.horizontalScroll(rememberScrollState())
-                        )
+    val canBack = labs || lesson != null || active != null || example != null || tab != Tab.COURSE
+    BackHandler(enabled = canBack) { back() }
+    Scaffold(
+        containerColor = Bg,
+        snackbarHost = { SnackbarHost(snack) },
+        topBar = {
+            if (!ime) TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!canBack) {
+                            Image(painterResource(R.drawable.sql_slime), null, Modifier.size(36.dp))
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        Text(when {
+                            labs -> "Лаборатория"
+                            lesson != null -> "Урок ${lesson.number}"
+                            active != null -> if (retry) "Повторение" else "Практика"
+                            example != null -> "Пример из урока"
+                            tab == Tab.COURSE -> "SQL Trainer"
+                            else -> tab.label
+                        }, style = MaterialTheme.typography.titleLarge)
                     }
-                }
-            }
-        }
-        Text("Пример SQLite", style = MaterialTheme.typography.titleSmall)
-        Surface(color = Panel, shape = RoundedCornerShape(12.dp)) {
-            Text(
-                androidExample,
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 13.sp
+                },
+                navigationIcon = { if (canBack) IconButton(enabled = !running, onClick = ::back) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад")
+                } },
+                actions = {
+                    if (!labs && active != null && lesson != null) TextButton(onClick = ::back) { Text("К задаче") }
+                    if (!labs && active != null && lesson == null) TextButton(enabled = !running,
+                        onClick = { lessonId = active.lessonId }) { Text("К теории") }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Настройки") }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("SQL Trainer ${BuildConfig.VERSION_NAME}" + if (BuildConfig.APPLICATION_ID.endsWith(".preview")) " · Preview" else "") },
+                                enabled = false, onClick = {})
+                            if (!labs) DropdownMenuItem(text = { Text("Лаборатория изменений") }, enabled = !running,
+                                onClick = { menu = false; labs = true })
+                            DropdownMenuItem(text = { Text("Проверить обновления") }, onClick = { menu = false; updates = true })
+                            DropdownMenuItem(text = { Text("Сбросить базу редактора") }, enabled = !running,
+                                onClick = { menu = false; reset = true })
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Bg)
             )
-        }
-        Button(onClick = { onTry("-- Напиши запрос по теме урока\nSELECT \nFROM ") },
-            modifier = Modifier.fillMaxWidth()) {
-            Text("Написать запрос самому")
-        }
-        OutlinedButton(onClick = { onTry(androidExample) }, modifier = Modifier.fillMaxWidth()) {
-            Text("Открыть пример в SQL-редакторе")
-        }
-        HorizontalDivider()
-        Text("3. Реши задачи по теме", style = MaterialTheme.typography.titleLarge)
-        Text(
-            "Задачи проверяются автоматически. После выполнения всех задач урок " +
-                "получит статус «Освоен» — отмечать его вручную не нужно.",
-            color = Muted, fontSize = 12.sp
-        )
-        if (practiceCount > 0) {
-            Button(onClick = onPractice, modifier = Modifier.fillMaxWidth()) {
-                Text(if (mastered) "Повторить задачи ($practiceCount)" else
-                    "К задачам — осталось ${practiceCount - completedCount} из $practiceCount")
-            }
-        }
-        if (mastered) {
-            Button(onClick = onContinue, modifier = Modifier.fillMaxWidth()) {
-                Text("Следующий урок →")
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-    }
-}
-
-@Composable
-fun ProgressScreen(
-    done: Set<Int>,
-    taskDone: Set<Int>,
-    tasks: List<PracticeTask>,
-    historyCount: Int,
-    onOpenLesson: (Lesson) -> Unit,
-    onOpenPractice: (Int) -> Unit,
-    onReset: () -> Unit
-) {
-    var confirmReset by remember { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(11.dp)
-    ) {
-        Text("Мой прогресс", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "Урок осваивается автоматически после решения всех задач по теме. Отдельных отметок нет.",
-            color = Muted, fontSize = 12.sp
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Card(modifier = Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.padding(13.dp)) {
-                    Text("${done.size}/${MobileCurriculum.courseLessons().size}", style = MaterialTheme.typography.headlineMedium, color = Green)
-                    Text("уроков освоено", fontSize = 11.sp)
-                }
-            }
-            Card(modifier = Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.padding(13.dp)) {
-                    Text("${taskDone.count { id -> tasks.any { it.id == id } }}/${tasks.size}",
-                        style = MaterialTheme.typography.headlineMedium, color = Green)
-                    Text("задач решено", fontSize = 11.sp)
-                }
-            }
-        }
-        Text("По урокам", style = MaterialTheme.typography.titleMedium)
-        MobileCurriculum.courseLessons().forEach { lesson ->
-            val forLesson = PracticePath.forLesson(tasks, lesson.id)
-            val count = forLesson.count { it.id in taskDone }
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Урок ${lesson.id + 1} · ${lesson.title}", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        if (lesson.id in done) "Урок освоен" else "Урок в процессе",
-                        color = if (lesson.id in done) Green else Muted, fontSize = 11.sp
-                    )
-                    Text(
-                        if (forLesson.isEmpty()) "Практика: нет проверяемых задач"
-                        else "Практика: $count из ${forLesson.size} задач решено",
-                        color = Muted, fontSize = 11.sp
-                    )
-                    if (forLesson.isNotEmpty()) {
-                        LinearProgressIndicator(
-                            progress = { count.toFloat() / forLesson.size },
-                            modifier = Modifier.fillMaxWidth(), color = Green
-                        )
+        },
+        bottomBar = {
+            if (!ime && !labs && lesson == null && active == null && example == null) {
+                NavigationBar(containerColor = Panel) {
+                    Tab.entries.forEachIndexed { index, dest ->
+                        NavigationBarItem(selected = tab == dest, enabled = !running,
+                            onClick = { if (tab != dest || focus != null) go(dest) },
+                            icon = { Icon(listOf(Icons.Default.School, Icons.Default.FitnessCenter, Icons.Default.Code,
+                                Icons.Default.Insights)[index], null) },
+                            label = { Text(dest.label) })
                     }
-                    Row {
-                        TextButton(onClick = { onOpenLesson(lesson) }) { Text("К уроку", fontSize = 12.sp) }
-                        if (forLesson.isNotEmpty()) {
-                            TextButton(onClick = { onOpenPractice(lesson.id) }) {
-                                Text("К заданиям", fontSize = 12.sp)
+                }
+            }
+        }
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when {
+                labs -> LabsScreen(prefs)
+                lesson != null -> states.SaveableStateProvider("lesson-${lesson.id}") {
+                    LessonScreen(lesson, data.guides.getValue(lesson.id), data.content.detail.getValue(lesson.id),
+                        data.content.syntax.getValue(lesson.id), MobileCurriculum.core(tasks, lesson.id), solved,
+                        db,
+                        onTry = { text ->
+                            go(Tab.COURSE)
+                            exampleId = lesson.id
+                            sql = text
+                        },
+                        onPractice = { task -> open(task, task.id in solved) },
+                        onList = { list(lesson.id) }, onContinue = { nextLesson(lesson.id) })
+                }
+                editor -> key(taskId, exampleId, retry) {
+                    val group = active?.let { PracticePath.forLesson(tasks, it.lessonId) }.orEmpty()
+                    val position = group.indexOfFirst { it.id == active?.id }
+                    EditorScreen(
+                        sql = sql, onSql = ::edit, result = result, error = error, onDismissError = { error = null },
+                        running = running, history = history, task = active, exampleLesson = example,
+                        onReturnExampleLesson = ::back, onStartExampleTasks = { example?.let { startTasks(it.id) } },
+                        feedback = feedback, onDismissFeedback = { feedback = null },
+                        schema = if (active != null || example != null) trainingSchema else schema,
+                        savedQueries = saved, onSave = { query ->
+                            saved = (listOf(query) + saved.filterNot { it.name.equals(query.name, true) }).take(100)
+                        },
+                        onDeleteSaved = { name -> saved = saved.filterNot { it.name == name } },
+                        onHistory = ::edit, onRun = { execute(false) }, onCheck = { execute(true) },
+                        onSolution = { active?.let { schedule(it.id) } },
+                        onNextTask = {
+                            if (active != null) {
+                                val next = MobileCurriculum.nextUnsolvedTaskOfLesson(active.lessonId, tasks, solved)
+                                when {
+                                    retry && tab == Tab.STATS -> go(Tab.STATS)
+                                    !active.required || retry -> list(active.lessonId)
+                                    next != null -> open(next)
+                                    else -> nextLesson(active.lessonId)
+                                }
                             }
-                        }
+                        },
+                        previousTask = group.getOrNull(position - 1), nextTask = group.getOrNull(position + 1),
+                        taskNumber = position + 1, taskCount = group.size,
+                        onNavigateTask = { if (!running) open(it) },
+                        onTaskList = { if (!running && active != null) list(active.lessonId) }
+                    )
+                }
+                tab == Tab.COURSE -> states.SaveableStateProvider("course") {
+                    CourseScreen(tasks, solved, done, reviews.values.count { it.dueDay <= today },
+                        { lessonId = it.id }, ::list, { go(Tab.STATS) }, { labs = true })
+                }
+                tab == Tab.TASKS -> states.SaveableStateProvider("list-$focus") {
+                    PracticeScreen(tasks, solved, done, focus, { open(it, it.id in solved) }, { lessonId = it.id })
+                }
+                else -> ProgressScreen(done, solved, tasks, reviews, today,
+                    { lessonId = it.id }, { open(it, true) }, {
+                        solved = emptySet()
+                        reviews = emptyMap()
+                        history = emptyList()
+                        prefs.edit().remove("labs").apply()
+                    }) {
+                    ProgressTransfer(prefs, tasks, solved, reviews) { incoming ->
+                        solved = solved + incoming.solved
+                        reviews = incoming.reviews + reviews
                     }
                 }
             }
         }
-        Text("Запросов в истории: $historyCount", color = Muted, fontSize = 12.sp)
-        Text("Прогресс и черновики запросов сохраняются на устройстве.", color = Muted, fontSize = 12.sp)
-        OutlinedButton(onClick = { confirmReset = true }) { Text("Сбросить статистику") }
     }
-    if (confirmReset) {
-        AlertDialog(
-            onDismissRequest = { confirmReset = false },
-            title = { Text("Сбросить статистику?") },
-            text = {
-                Text(
-                    "Будут очищены отметки о решённых задачах и история. " +
-                        "Учебная база и сохранённые SQL-запросы останутся."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { confirmReset = false; onReset() }) { Text("Сбросить") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmReset = false }) { Text("Отмена") }
+    if (updates) GithubUpdateDialog { updates = false }
+    if (reset) AlertDialog(
+        onDismissRequest = { reset = false }, title = { Text("Восстановить исходную базу?") },
+        text = { Text("Изменения в свободном редакторе и созданные таблицы будут удалены. Прогресс и сохранённые запросы останутся.") },
+        confirmButton = { TextButton(onClick = {
+            reset = false
+            running = true
+            scope.launch {
+                try {
+                    db.reset()
+                    schema = db.schema()
+                    if (tab == Tab.SQL) clearOutput()
+                    scope.launch { snack.showSnackbar("База восстановлена") }
+                } catch (e: Exception) { snack.showSnackbar(e.message ?: "Ошибка сброса") }
+                finally { running = false }
             }
-        )
-    }
+        }) { Text("Восстановить") } },
+        dismissButton = { TextButton(onClick = { reset = false }) { Text("Отмена") } }
+    )
 }
