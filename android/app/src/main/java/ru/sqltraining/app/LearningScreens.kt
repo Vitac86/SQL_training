@@ -19,7 +19,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 internal val Bg = Color(0xFF10151F)
@@ -48,6 +47,7 @@ private fun Meter(solved: Int, total: Int) {
 @Composable
 fun CourseScreen(
     tasks: List<PracticeTask>, solved: Set<Int>, done: Set<Int>, due: Int,
+    resumeTask: PracticeTask?, resumeLesson: Lesson?, onResume: (PracticeTask) -> Unit,
     onOpen: (Lesson) -> Unit, onPractice: (Int) -> Unit, onReview: () -> Unit, onLabs: () -> Unit
 ) {
     val next = MobileCurriculum.firstUnfinishedLesson(tasks, solved)
@@ -65,7 +65,7 @@ fun CourseScreen(
                     fontWeight = FontWeight.SemiBold)
                 Text(when {
                     next == null -> "Попробуй дополнительные задачи или перейди к работе с изменениями данных."
-                    next.id == 0 -> "Всё готово для старта. Посмотри, как устроена таблица, запусти пример и напиши первый запрос."
+                    next.id == 0 && solved.isEmpty() && resumeTask == null -> "Всё готово для старта. Посмотри, как устроена таблица, запусти пример и напиши первый запрос."
                     else -> modules[current].goal
                 }, style = MaterialTheme.typography.bodyMedium)
                 Meter(core.count { it.id in solved }, core.size)
@@ -73,11 +73,27 @@ fun CourseScreen(
                     style = MaterialTheme.typography.bodySmall)
                 Button(onClick = { if (next != null) onOpen(next) else onLabs() }, modifier = Modifier.fillMaxWidth()) {
                     Text(when { next == null -> "К лабораторным работам"
-                        solved.isEmpty() -> "Начать с нуля"
+                        solved.isEmpty() && resumeTask == null && (resumeLesson == null || resumeLesson == next) -> "Начать с нуля"
                         else -> "Продолжить урок" })
                     Spacer(Modifier.width(8.dp))
                     Icon(Icons.Default.PlayArrow, null, Modifier.size(19.dp))
                 }
+            }
+        }
+        if (resumeTask != null) item(key = "resume-task") {
+            OutlinedButton(onClick = { onResume(resumeTask) }, modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                Icon(Icons.Default.Edit, null, Modifier.size(19.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("К черновику · #${resumeTask.id}")
+                    Text(resumeTask.title, color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+                Icon(Icons.Default.ChevronRight, null)
+            }
+        } else if (resumeLesson != null && resumeLesson != next) item(key = "resume-lesson") {
+            OutlinedButton(onClick = { onOpen(resumeLesson) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Вернуться к уроку ${resumeLesson.number} · ${resumeLesson.title}")
             }
         }
         if (due > 0) item {
@@ -172,22 +188,36 @@ private fun QuickQuiz(guide: LessonGuide) {
 fun LessonScreen(
     lesson: Lesson, guide: LessonGuide, detail: DetailedLesson, dialect: LessonSyntax,
     core: List<PracticeTask>, solved: Set<Int>, db: SqlDatabase,
+    examples: MutableMap<Int, QueryResult>, returnTask: PracticeTask?,
     onTry: (String) -> Unit, onPractice: (PracticeTask) -> Unit, onList: () -> Unit, onContinue: () -> Unit
 ) {
     val pending = core.filterNot { it.id in solved }
     var reading by rememberSaveable { mutableStateOf(false) }
     var dialectOpen by rememberSaveable { mutableStateOf(false) }
-    var output by remember { mutableStateOf<QueryResult?>(null) }
+    // Cache a preview only while shown. On recreation rerun just the read-only lesson query.
+    var showResult by rememberSaveable { mutableStateOf(false) }
+    val output = examples[lesson.id].takeIf { showResult }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    LaunchedEffect(showResult) {
+        if (showResult && output == null) {
+            loading = true
+            message = null
+            try { examples[lesson.id] = db.preview(dialect.androidSql) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (e: Exception) {
+                message = e.message ?: "Не удалось выполнить пример"
+                showResult = false
+            } finally { loading = false }
+        }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Основные задачи   ${core.size - pending.size} / ${core.size}", color = Green,
                 style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            if (pending.size < core.size && pending.isNotEmpty()) {
-                TextButton(onClick = { onPractice(pending.first()) }) { Text("Продолжить →") }
+            if (returnTask == null && pending.isNotEmpty()) {
+                TextButton(onClick = { onPractice(pending.first()) }) { Text("К практике →") }
             }
         }
         Text(lesson.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
@@ -201,15 +231,8 @@ fun LessonScreen(
             Text("Пример · SQLite", color = Green, style = MaterialTheme.typography.labelLarge)
             CodeBlock(dialect.androidSql)
             Button(modifier = Modifier.fillMaxWidth(), enabled = !loading, onClick = {
-                if (output != null) output = null else {
-                    loading = true
-                    scope.launch {
-                        message = null
-                        try { output = db.preview(dialect.androidSql) }
-                        catch (e: Exception) { message = e.message }
-                        finally { loading = false }
-                    }
-                }
+                showResult = !showResult
+                if (!showResult) examples.remove(lesson.id)
             }) { Text(when { loading -> "Выполняю…"; output != null -> "Скрыть результат"; else -> "Запустить пример" }) }
             message?.let { Text(it, color = Gold) }
             output?.let {
@@ -251,12 +274,16 @@ fun LessonScreen(
         Text(if (pending.isEmpty()) "Основные задачи решены. Можно повторить тему с чистого листа."
             else "Напиши запросы сам. Подсказки и разбор доступны в каждой задаче.",
             color = Muted, style = MaterialTheme.typography.bodyMedium)
-        if (pending.isEmpty()) {
+        if (returnTask == null && pending.isEmpty()) {
             Button(onClick = onContinue, modifier = Modifier.fillMaxWidth()) { Text("Дальше по курсу →") }
         }
-        if (core.isNotEmpty()) {
+        if (returnTask != null) {
+            Button(onClick = { onPractice(returnTask) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Вернуться к задаче #${returnTask.id}")
+            }
+        } else if (core.isNotEmpty()) {
             Button(onClick = { onPractice(pending.firstOrNull() ?: core.first()) }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (pending.isEmpty()) "Повторить первую задачу" else "Решить задачу ${core.size - pending.size + 1} из ${core.size}")
+                Text(if (pending.isEmpty()) "Повторить первую задачу" else "Решить задачу ${pending.first().core} из ${core.size}")
             }
         }
         OutlinedButton(onClick = onList, modifier = Modifier.fillMaxWidth()) { Text("Все задачи урока") }

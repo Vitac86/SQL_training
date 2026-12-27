@@ -29,7 +29,8 @@ internal object SqlGrader {
             return "Столбцов в ответе — ${actual.columns.size}, нужно ${expected.columns.size}. " +
                 "Выведи по порядку ${expected.columns.joinToString()}."
         }
-        if (expected.columns.size != 1 || !SqlScriptParser.isUnnamedExpression(reference)) {
+        val unnamed = expected.columns.size == 1 && SqlScriptParser.isUnnamedExpression(reference)
+        if (!unnamed) {
             for ((i, name) in expected.columns.withIndex()) {
                 if (!name.equals(actual.columns[i], ignoreCase = true)) {
                     return "Столбец №${i + 1} называется «${actual.columns[i]}», нужен «$name». " +
@@ -55,6 +56,10 @@ internal object SqlGrader {
                 "Без него порядок строк не гарантирован."
         }
         if (wanted == given) return null
+        if (unnamed && wanted.size == 1) {
+            return "Получено ${display(given.single().single())}, ожидалось ${display(wanted.single().single())}. " +
+                "Проверь выражение после SELECT."
+        }
 
         // Compare bags, not sets. A repeated row may be missing or returned twice.
         val expectedCounts = wanted.groupingBy { it }.eachCount()

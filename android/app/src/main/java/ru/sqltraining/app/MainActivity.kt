@@ -3,6 +3,10 @@ package ru.sqltraining.app
 import android.content.SharedPreferences
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
@@ -19,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -66,7 +71,6 @@ class MainActivity : ComponentActivity() {
 
 data class LearningData(val tasks: List<PracticeTask>, val content: CourseContent, val guides: Map<Int, LessonGuide>)
 
-private enum class Tab(val label: String) { COURSE("Курс"), TASKS("Задачи"), SQL("SQL"), STATS("Прогресс") }
 private const val DEFAULT_SQL = "SELECT ticker, name, currency\nFROM instruments\nORDER BY ticker;"
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,20 +79,24 @@ fun TrainerApp(db: SqlDatabase, prefs: SharedPreferences, data: LearningData) {
     val tasks = data.tasks
     val scope = rememberCoroutineScope()
     val states = rememberSaveableStateHolder()
-    var tab by rememberSaveable { mutableStateOf(Tab.COURSE) }
-    var lessonId by rememberSaveable { mutableStateOf<Int?>(null) }
-    var taskId by rememberSaveable { mutableStateOf<Int?>(null) }
-    var exampleId by rememberSaveable { mutableStateOf<Int?>(null) }
-    var focus by rememberSaveable { mutableStateOf<Int?>(null) }
-    var retry by rememberSaveable { mutableStateOf(false) }
-    var labs by rememberSaveable { mutableStateOf(false) }
+    var nav by rememberSaveable { mutableStateOf(StudyNavigation()) }
+    val tab = nav.tab
+    val page = nav.current
+    val labs = page is Page.Labs
+    val lesson = (page as? Page.LessonPage)?.let { MobileCurriculum.lesson(it.id) }
+    val focus = (page as? Page.TaskList)?.lessonId
+    val taskPage = nav.task
+    val examplePage = nav.example
+    val assigned = taskPage?.let { t -> tasks.first { it.id == t.id } }
+    val active = assigned.takeIf { page is Page.Task }
+    val reference = lesson != null && assigned != null
+    val example = (page as? Page.Example)?.let { MobileCurriculum.lesson(it.lessonId) }
+    val retry = taskPage?.review == true
+    val canBack = nav.canBack
+    val examples = remember { mutableStateMapOf<Int, QueryResult>() }
     var menu by remember { mutableStateOf(false) }
     var updates by remember { mutableStateOf(false) }
     var reset by remember { mutableStateOf(false) }
-    var sql by rememberSaveable { mutableStateOf(prefs.getString("editor_sql", DEFAULT_SQL) ?: DEFAULT_SQL) }
-    var result by remember { mutableStateOf<QueryResult?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var feedback by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
     var schema by remember { mutableStateOf(emptyList<DatabaseObject>()) }
     var trainingSchema by remember { mutableStateOf(emptyList<DatabaseObject>()) }
@@ -103,11 +111,25 @@ fun TrainerApp(db: SqlDatabase, prefs: SharedPreferences, data: LearningData) {
     var reviews by remember { mutableStateOf(ReviewStore.load(prefs)) }
     var today by remember { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     val done = remember(solved, tasks) { MobileCurriculum.masteredLessons(tasks, solved) }
-    val active = tasks.firstOrNull { it.id == taskId }
-    val lesson = lessonId?.let(MobileCurriculum::lesson)
-    val example = exampleId?.let(MobileCurriculum::lesson)
-    val editor = active != null || example != null || tab == Tab.SQL
+    var lastDraft by remember { mutableIntStateOf(prefs.getInt("last_draft", -1)) }
+    var lastLesson by remember { mutableIntStateOf(prefs.getInt("last_lesson", -1)) }
+    val resumeTask = tasks.firstOrNull { it.id == lastDraft && it.id !in solved && !drafts[it.id].isNullOrBlank() }
+    val resumeLesson = MobileCurriculum.courseLessons().firstOrNull { it.id == lastLesson && it.id !in done }
+    val freeSession = rememberEditorSession("free") { prefs.getString("editor_sql", DEFAULT_SQL) ?: DEFAULT_SQL }
+    val taskSession = rememberEditorSession(taskPage) {
+        if (assigned == null || retry) "" else drafts[assigned.id] ?: assigned.starter
+    }
+    val exampleSession = rememberEditorSession(examplePage) {
+        if (examplePage == null || examplePage.blank) "" else data.content.syntax.getValue(examplePage.lessonId).androidSql
+    }
+    val session = when {
+        example != null -> exampleSession
+        active != null -> taskSession
+        else -> freeSession
+    }
+    val editor = active != null || example != null || (page == null && tab == Tab.SQL)
     val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val compactHeader = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale < 300
     val snack = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
@@ -127,93 +149,97 @@ fun TrainerApp(db: SqlDatabase, prefs: SharedPreferences, data: LearningData) {
     LaunchedEffect(history) { prefs.edit().putString("history", JSONArray(history).toString()).apply() }
     LaunchedEffect(saved) { SavedQueryStore.save(prefs, saved) }
     LaunchedEffect(drafts) { delay(350); PracticeDraftStore.save(prefs, drafts) }
-    DisposableEffect(prefs) {
-        onDispose { PracticeDraftStore.save(prefs, drafts) }
+    // Flush pending edits when Android backgrounds the activity during the debounce window.
+    val lifecycle = (LocalContext.current as? LifecycleOwner)?.lifecycle
+    DisposableEffect(prefs, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) PracticeDraftStore.save(prefs, drafts)
+        }
+        lifecycle?.addObserver(observer)
+        onDispose {
+            lifecycle?.removeObserver(observer)
+            PracticeDraftStore.save(prefs, drafts)
+        }
+    }
+    LaunchedEffect(lesson, reference) {
+        if (lesson != null && !reference) {
+            lastLesson = lesson.id
+            prefs.edit().putInt("last_lesson", lesson.id).apply()
+        }
     }
 
-    fun clearOutput() { result = null; feedback = null; error = null }
     fun edit(text: String) {
-        if (text == sql) return
-        sql = text
-        clearOutput()
-        when {
-            taskId != null && !retry -> drafts = drafts + (taskId!! to text)
-            taskId == null && exampleId == null -> prefs.edit().putString("editor_sql", text).apply()
+        if (text == session.sql || running) return
+        session.sql = text
+        session.clearOutput()
+        if (active != null && !retry) {
+            drafts = drafts + (active.id to text)
+            if (lastDraft != active.id) {
+                lastDraft = active.id
+                prefs.edit().putInt("last_draft", lastDraft).apply()
+            }
+        } else if (session === freeSession) {
+            prefs.edit().putString("editor_sql", text).apply()
         }
     }
-    fun go(destination: Tab) {
-        tab = destination
-        lessonId = null
-        taskId = null
-        exampleId = null
-        focus = null
-        labs = false
-        retry = false
-        sql = prefs.getString("editor_sql", DEFAULT_SQL) ?: DEFAULT_SQL
-        clearOutput()
+    fun navigate(destination: StudyNavigation) {
+        if (running || nav == destination) return
+        if (nav.task != destination.task) states.removeState("task-editor-${nav.task?.id}")
+        if (nav.example != destination.example) states.removeState("example-editor")
+        nav = destination
     }
-    fun list(id: Int) { go(Tab.TASKS); focus = id }
-    fun open(task: PracticeTask, review: Boolean = false) {
-        val origin = tab
-        go(if (review && origin == Tab.STATS) Tab.STATS else Tab.TASKS)
-        taskId = task.id
-        retry = review
-        sql = if (review) "" else drafts[task.id] ?: task.starter
-    }
+    fun go(destination: Tab) = navigate(StudyNavigation(destination))
+    fun openLesson(unit: Lesson) = navigate(nav.push(Page.LessonPage(unit.id)))
+    fun open(task: PracticeTask, review: Boolean = task.id in solved) =
+        navigate(nav.practice(task.id, review))
     fun nextLesson(id: Int) {
-        go(Tab.COURSE)
-        lessonId = MobileCurriculum.nextUnfinishedLesson(id, tasks, solved)?.id
-            ?: MobileCurriculum.firstUnfinishedLesson(tasks, solved)?.id
+        val next = MobileCurriculum.nextUnfinishedLesson(id, tasks, solved)
+            ?: MobileCurriculum.firstUnfinishedLesson(tasks, solved)
+        navigate(nav.advance(next?.id))
     }
-    fun startTasks(id: Int) {
-        val next = MobileCurriculum.nextUnsolvedTaskOfLesson(id, tasks, solved)
-        if (next != null) open(next) else list(id)
-    }
-    fun back() {
-        when {
-            running -> Unit
-            labs -> labs = false
-            lessonId != null -> lessonId = null
-            example != null -> { go(Tab.COURSE); lessonId = example.id }
-            active != null -> if (retry && tab == Tab.STATS) go(Tab.STATS) else list(active.lessonId)
-            focus != null -> go(Tab.TASKS)
-            else -> go(Tab.COURSE)
+    fun startExampleTasks(id: Int) {
+        val material = nav.back()
+        if (taskPage != null) {
+            navigate(material.back())
+            return
         }
+        val next = MobileCurriculum.nextUnsolvedTaskOfLesson(id, tasks, solved)
+        navigate(if (next == null) material.lessonTasks(id) else material.practice(next.id, false))
     }
+    fun back() = navigate(nav.back())
     fun schedule(id: Int) { reviews = reviews + (id to Review.tomorrow(today)) }
     fun execute(check: Boolean) {
         if (running) return
-        val submitted = sql
+        val submitted = session.sql
         running = true
-        clearOutput()
+        session.clearOutput()
         scope.launch {
             try {
                 if (check && active != null) {
                     val assessment = db.assess(submitted, active.expectedSql)
-                    result = assessment.actual
-                    feedback = assessment.feedback
+                    session.result = assessment.actual
+                    session.feedback = assessment.feedback
                     if (assessment.correct) {
                         val wasMastered = active.lessonId in done
                         solved = solved + active.id
                         reviews[active.id]?.let { reviews = reviews + (active.id to it.passed(today)) }
                         if (!wasMastered && active.lessonId in MobileCurriculum.masteredLessons(tasks, solved)) {
-                            feedback = "Верно! Все основные задачи урока решены."
+                            session.feedback = "Верно! Все основные задачи урока решены."
                         }
                     } else schedule(active.id)
                 } else if (active != null || example != null) {
-                    result = db.preview(submitted)
+                    session.result = db.preview(submitted)
                 } else {
-                    result = db.run(submitted)
+                    session.result = db.run(submitted)
                     schema = db.schema()
                 }
                 history = (listOf(submitted) + history.filterNot { it == submitted }).take(50)
             } catch (e: Exception) {
                 if (check && active != null) schedule(active.id)
-                error = e.message ?: "Ошибка SQL"
+                session.error = e.message ?: "Ошибка SQL"
             } finally { running = false }
         }
     }
-    val canBack = labs || lesson != null || active != null || example != null || tab != Tab.COURSE
     BackHandler(enabled = canBack) { back() }
     Scaffold(
         containerColor = Bg,
@@ -229,27 +255,32 @@ fun TrainerApp(db: SqlDatabase, prefs: SharedPreferences, data: LearningData) {
                         Text(when {
                             labs -> "Лаборатория"
                             lesson != null -> "Урок ${lesson.number}"
+                            active != null && compactHeader -> if (retry) "Повтор" else "Задача"
                             active != null -> if (retry) "Повторение" else "Практика"
-                            example != null -> "Пример из урока"
+                            example != null -> "Пример · урок ${example.number}"
+                            focus != null -> "Задачи урока ${MobileCurriculum.number(focus)}"
                             tab == Tab.COURSE -> "SQL Trainer"
                             else -> tab.label
-                        }, style = MaterialTheme.typography.titleLarge)
+                        }, style = if (compactHeader) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = { if (canBack) IconButton(enabled = !running, onClick = ::back) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад")
                 } },
                 actions = {
-                    if (!labs && active != null && lesson != null) TextButton(onClick = ::back) { Text("К задаче") }
-                    if (!labs && active != null && lesson == null) TextButton(enabled = !running,
-                        onClick = { lessonId = active.lessonId }) { Text("К теории") }
+                    if (reference) TextButton(onClick = ::back) { Text("К задаче") }
+                    if (active != null) TextButton(enabled = !running,
+                        onClick = { openLesson(MobileCurriculum.lesson(active.lessonId)) }) { Text("К теории") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Настройки") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("SQL Trainer ${BuildConfig.VERSION_NAME}" + if (BuildConfig.APPLICATION_ID.endsWith(".preview")) " · Preview" else "") },
                                 enabled = false, onClick = {})
+                            if (canBack) DropdownMenuItem(text = { Text("К программе курса") }, enabled = !running,
+                                onClick = { menu = false; go(Tab.COURSE) })
                             if (!labs) DropdownMenuItem(text = { Text("Лаборатория изменений") }, enabled = !running,
-                                onClick = { menu = false; labs = true })
+                                onClick = { menu = false; navigate(nav.push(Page.Labs)) })
                             DropdownMenuItem(text = { Text("Проверить обновления") }, onClick = { menu = false; updates = true })
                             DropdownMenuItem(text = { Text("Сбросить базу редактора") }, enabled = !running,
                                 onClick = { menu = false; reset = true })
@@ -260,42 +291,53 @@ fun TrainerApp(db: SqlDatabase, prefs: SharedPreferences, data: LearningData) {
             )
         },
         bottomBar = {
-            if (!ime && !labs && lesson == null && active == null && example == null) {
+            if (!ime && page == null) {
                 NavigationBar(containerColor = Panel) {
                     Tab.entries.forEachIndexed { index, dest ->
                         NavigationBarItem(selected = tab == dest, enabled = !running,
-                            onClick = { if (tab != dest || focus != null) go(dest) },
+                            onClick = { if (tab != dest) go(dest) },
                             icon = { Icon(listOf(Icons.Default.School, Icons.Default.FitnessCenter, Icons.Default.Code,
                                 Icons.Default.Insights)[index], null) },
-                            label = { Text(dest.label) })
+                            label = { Text(dest.label, maxLines = 1, overflow = TextOverflow.Ellipsis) })
                     }
                 }
             }
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             when {
                 labs -> LabsScreen(prefs)
-                lesson != null -> states.SaveableStateProvider("lesson-${lesson.id}") {
+                lesson != null -> states.SaveableStateProvider(if (reference) "reference-${lesson.id}" else "lesson-${lesson.id}") {
                     LessonScreen(lesson, data.guides.getValue(lesson.id), data.content.detail.getValue(lesson.id),
                         data.content.syntax.getValue(lesson.id), MobileCurriculum.core(tasks, lesson.id), solved,
-                        db,
-                        onTry = { text ->
-                            go(Tab.COURSE)
-                            exampleId = lesson.id
-                            sql = text
-                        },
-                        onPractice = { task -> open(task, task.id in solved) },
-                        onList = { list(lesson.id) }, onContinue = { nextLesson(lesson.id) })
+                        db, examples, if (reference) assigned else null,
+                        onTry = { text -> navigate(nav.push(Page.Example(lesson.id, text.isBlank()))) },
+                        onPractice = { task -> open(task) },
+                        onList = { navigate(nav.lessonTasks(lesson.id)) }, onContinue = { nextLesson(lesson.id) })
                 }
-                editor -> key(taskId, exampleId, retry) {
+                editor -> states.SaveableStateProvider(when {
+                    active != null -> "task-editor-${active.id}"
+                    example != null -> "example-editor"
+                    else -> "free-editor"
+                }) {
                     val group = active?.let { PracticePath.forLesson(tasks, it.lessonId) }.orEmpty()
                     val position = group.indexOfFirst { it.id == active?.id }
+                    val next = active?.let { MobileCurriculum.nextUnsolvedTaskOfLesson(it.lessonId, tasks, solved) }
+                    val toOrigin = active != null && (retry || !active.required)
+                    val origin = nav.beforeTask()
+                    val continueLabel = when {
+                        toOrigin && origin.current is Page.LessonPage -> "К уроку"
+                        toOrigin && origin.fromList -> "К списку задач"
+                        toOrigin && origin.tab == Tab.STATS -> "К прогрессу"
+                        toOrigin || done.size == MobileCurriculum.courseLessons().size -> "К программе курса"
+                        next != null -> "Следующая задача →"
+                        else -> "Следующий урок →"
+                    }
                     EditorScreen(
-                        sql = sql, onSql = ::edit, result = result, error = error, onDismissError = { error = null },
-                        running = running, history = history, task = active, exampleLesson = example,
-                        onReturnExampleLesson = ::back, onStartExampleTasks = { example?.let { startTasks(it.id) } },
-                        feedback = feedback, onDismissFeedback = { feedback = null },
+                        sql = session.sql, onSql = ::edit, result = session.result, error = session.error, onDismissError = { session.error = null },
+                        running = running, history = history, task = active, exampleLesson = example, returnToTask = taskPage != null,
+                        onReturnExampleLesson = ::back, onStartExampleTasks = { example?.let { startExampleTasks(it.id) } },
+                        feedback = session.feedback, onDismissFeedback = { session.feedback = null },
                         schema = if (active != null || example != null) trainingSchema else schema,
                         savedQueries = saved, onSave = { query ->
                             saved = (listOf(query) + saved.filterNot { it.name.equals(query.name, true) }).take(100)
@@ -304,39 +346,43 @@ fun TrainerApp(db: SqlDatabase, prefs: SharedPreferences, data: LearningData) {
                         onHistory = ::edit, onRun = { execute(false) }, onCheck = { execute(true) },
                         onSolution = { active?.let { schedule(it.id) } },
                         onNextTask = {
-                            if (active != null) {
-                                val next = MobileCurriculum.nextUnsolvedTaskOfLesson(active.lessonId, tasks, solved)
-                                when {
-                                    retry && tab == Tab.STATS -> go(Tab.STATS)
-                                    !active.required || retry -> list(active.lessonId)
-                                    next != null -> open(next)
-                                    else -> nextLesson(active.lessonId)
-                                }
+                            when {
+                                toOrigin -> navigate(origin)
+                                next != null -> open(next)
+                                active != null -> nextLesson(active.lessonId)
                             }
                         },
+                        continueLabel = continueLabel,
                         previousTask = group.getOrNull(position - 1), nextTask = group.getOrNull(position + 1),
                         taskNumber = position + 1, taskCount = group.size,
                         onNavigateTask = { if (!running) open(it) },
-                        onTaskList = { if (!running && active != null) list(active.lessonId) }
+                        onTaskList = { if (active != null) navigate(nav.taskList(active.lessonId)) }
                     )
+                }
+                focus != null || tab == Tab.TASKS -> states.SaveableStateProvider("list-$focus") {
+                    PracticeScreen(tasks, solved, done, focus, { open(it) }, ::openLesson) {
+                        states.removeState("list-null")
+                        go(Tab.TASKS)
+                    }
                 }
                 tab == Tab.COURSE -> states.SaveableStateProvider("course") {
                     CourseScreen(tasks, solved, done, reviews.values.count { it.dueDay <= today },
-                        { lessonId = it.id }, ::list, { go(Tab.STATS) }, { labs = true })
+                        resumeTask, resumeLesson, { open(it) }, ::openLesson, { navigate(nav.lessonTasks(it)) },
+                        { go(Tab.STATS) }, { navigate(nav.push(Page.Labs)) })
                 }
-                tab == Tab.TASKS -> states.SaveableStateProvider("list-$focus") {
-                    PracticeScreen(tasks, solved, done, focus, { open(it, it.id in solved) }, { lessonId = it.id })
-                }
-                else -> ProgressScreen(done, solved, tasks, reviews, today,
-                    { lessonId = it.id }, { open(it, true) }, {
+                else -> states.SaveableStateProvider("progress") {
+                    ProgressScreen(done, solved, tasks, reviews, today, ::openLesson, { open(it, true) }, {
                         solved = emptySet()
                         reviews = emptyMap()
                         history = emptyList()
-                        prefs.edit().remove("labs").apply()
+                        lastDraft = -1
+                        lastLesson = -1
+                        prefs.edit().remove("labs").remove(LAST_LAB_INDEX).remove("last_draft").remove("last_lesson").apply()
                     }) {
-                    ProgressTransfer(prefs, tasks, solved, reviews) { incoming ->
-                        solved = solved + incoming.solved
-                        reviews = incoming.reviews + reviews
+                        ProgressTransfer(prefs, tasks, solved, reviews) { incoming ->
+                            solved = solved + incoming.solved
+                            reviews = incoming.reviews + reviews
+                        }
                     }
                 }
             }
@@ -353,7 +399,7 @@ fun TrainerApp(db: SqlDatabase, prefs: SharedPreferences, data: LearningData) {
                 try {
                     db.reset()
                     schema = db.schema()
-                    if (tab == Tab.SQL) clearOutput()
+                    freeSession.clearOutput()
                     scope.launch { snack.showSnackbar("База восстановлена") }
                 } catch (e: Exception) { snack.showSnackbar(e.message ?: "Ошибка сброса") }
                 finally { running = false }

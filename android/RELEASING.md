@@ -32,13 +32,13 @@
 
    Не отправляй пароль, Base64 или закрытый ключ в чат, Issues и коммиты. **Base64 — не шифрование.**
 
-3. Когда коммит версии 1.1.0 (`versionCode = 12`) появится в `main`, создай и отправь тег `v1.1.0`.
+3. Когда коммит версии 1.2.0 (`versionCode = 13`) появится в `main`, создай и отправь тег `v1.2.0`.
 
    ```powershell
    cd C:\SQL
    git pull origin main
-   git tag v1.1.0
-   git push origin v1.1.0
+   git tag v1.2.0
+   git push origin v1.2.0
    ```
 
 4. Workflow [Android signed GitHub Release](https://github.com/Vitac86/SQL_training/actions/workflows/android-release.yml) проверит тег, прогонит тесты, соберёт **подписанный APK**, проверит его подпись и создаст Release с файлом `sql-trainer.apk` и `SHA256SUMS`.
@@ -47,7 +47,7 @@
 
 ## Следующие версии
 
-Для следующего выпуска увеличь `versionCode` и `versionName` в `android/app/build.gradle.kts`. Например, для `versionCode = 13` и `versionName = "1.1.1"` нужен тег `v1.1.1`. После публикации тега workflow соберёт APK **тем же сохранённым ключом**.
+Для следующего выпуска увеличь `versionCode` и `versionName` в `android/app/build.gradle.kts`. Например, для `versionCode = 14` и `versionName = "1.2.1"` нужен тег `v1.2.1`. После публикации тега workflow соберёт APK **тем же сохранённым ключом**.
 
 ## Как работает кнопка
 

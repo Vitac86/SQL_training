@@ -4,11 +4,16 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -113,7 +118,7 @@ class SqlSyntaxHighlight : VisualTransformation {
 
 private val highlighter = SqlSyntaxHighlight()
 private val quickWords = listOf(
-    "SELECT", "FROM", "WHERE", "JOIN", "GROUP BY", "ORDER BY", "COUNT(*)", "LIMIT"
+    "SELECT", "*", "FROM", "WHERE", "JOIN", "GROUP BY", "ORDER BY", "COUNT(*)", "LIMIT"
 )
 
 @Composable
@@ -124,13 +129,26 @@ fun SqlEditorField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    var value by remember { mutableStateOf(TextFieldValue(sql, selection = TextRange(sql.length))) }
+    // Draft text already lives in the host. Keep only the selection in saved state.
+    var selectionStart by rememberSaveable { mutableIntStateOf(sql.length) }
+    var selectionEnd by rememberSaveable { mutableIntStateOf(sql.length) }
+    var value by remember {
+        mutableStateOf(TextFieldValue(sql, TextRange(
+            selectionStart.coerceIn(0, sql.length), selectionEnd.coerceIn(0, sql.length)
+        )))
+    }
+    fun update(next: TextFieldValue) {
+        selectionStart = next.selection.start
+        selectionEnd = next.selection.end
+        value = next
+        if (sql != next.text) onSql(next.text)
+    }
     LaunchedEffect(sql) {
-        if (value.text != sql) value = TextFieldValue(sql, selection = TextRange(sql.length))
+        if (value.text != sql) update(TextFieldValue(sql, selection = TextRange(sql.length)))
     }
     val scroll = rememberScrollState()
-    val xScroll = rememberScrollState()
-    val lines = remember(value.text) { (1..(value.text.count { it == '\n' } + 1)).joinToString("\n") }
+    val chipsScroll = rememberScrollState()
+    var lines by remember { mutableStateOf("1") }
     val cursor = value.selection.end.coerceIn(0, value.text.length)
     val before = value.text.substring(0, cursor)
     val start = before.indexOfLast { !it.isLetterOrDigit() && it != '_' } + 1
@@ -150,46 +168,67 @@ fun SqlEditorField(
                     ?.groupValues?.get(1)
             schema.find { it.name.equals(tableName, ignoreCase = true) }?.columns.orEmpty()
         } else allWords
-        if (prefix.isBlank() && qualifier == null) quickWords
-        else values.filter { it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) }.take(8)
+        if (prefix.isBlank() && qualifier == null) {
+            val afterFrom = Regex("""(?i)\b(FROM|JOIN)\s+$""").containsMatchIn(before)
+            if (afterFrom) schema.map { it.name } + quickWords else quickWords
+        } else values.filter { it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) }.take(8)
     }
+    LaunchedEffect(suggestions) { chipsScroll.scrollTo(0) }
 
     fun insert(completion: String) {
         val from = if (value.selection.collapsed) start else value.selection.min
-        val to = if (value.selection.collapsed) cursor else value.selection.max
-        val updated = value.text.replaceRange(from, to, completion)
-        val next = TextFieldValue(updated, selection = TextRange(from + completion.length))
-        value = next
-        onSql(next.text)
+        var to = if (value.selection.collapsed) cursor else value.selection.max
+        if (value.selection.collapsed && prefix.isNotEmpty()) {
+            // Completing a word with the caret in its middle should not duplicate the tail.
+            while (to < value.text.length && (value.text[to].isLetterOrDigit() || value.text[to] == '_')) to++
+        }
+        val space = (completion in quickWords || completion in keywords || schema.any { it.name == completion }) &&
+            (to == value.text.length || value.text[to].isLetterOrDigit())
+        val token = if (space) "$completion " else completion
+        val updated = value.text.replaceRange(from, to, token)
+        update(TextFieldValue(updated, selection = TextRange(from + token.length)))
     }
 
     Column(modifier) {
-        Row(
-            Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll).padding(horizontal = 10.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Text(
-                lines,
-                modifier = Modifier.width(34.dp),
-                color = syntaxComment,
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val minFieldHeight = (maxHeight - 20.dp).coerceAtLeast(0.dp)
+            val codeStyle = TextStyle(
+                color = syntaxText,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 13.sp,
                 lineHeight = 20.sp
             )
-            Box(Modifier.weight(1f).horizontalScroll(xScroll)) {
+            Row(
+                Modifier.fillMaxSize().verticalScroll(scroll).padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    lines, modifier = Modifier.clearAndSetSemantics {},
+                    style = codeStyle, color = syntaxComment, softWrap = false
+                )
                 BasicTextField(
                     value = value,
                     enabled = enabled,
-                    onValueChange = { value = it; onSql(it.text) },
-                    modifier = Modifier.widthIn(min = 290.dp),
-                    textStyle = TextStyle(
-                        color = syntaxText,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp,
-                        lineHeight = 20.sp
-                    ),
+                    onValueChange = ::update,
+                    modifier = Modifier.weight(1f).heightIn(min = minFieldHeight)
+                        .semantics { contentDescription = "Редактор SQL" },
+                    textStyle = codeStyle,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                     cursorBrush = SolidColor(Color(0xFF65D6AD)),
                     visualTransformation = highlighter,
+                    onTextLayout = { layout ->
+                        // Soft wrapping keeps the whole query readable on a phone. Only
+                        // explicit newlines advance the logical line number in the gutter.
+                        val text = layout.layoutInput.text.text
+                        lines = buildString {
+                            var number = 1
+                            append(number)
+                            for (i in 1 until layout.lineCount) {
+                                append('\n')
+                                if (text.getOrNull(layout.getLineStart(i) - 1) == '\n') append(++number)
+                            }
+                        }
+                    },
                     decorationBox = { inner ->
                         Box {
                             if (value.text.isEmpty()) Text("Напиши SQL-запрос…", color = syntaxComment, fontSize = 13.sp)
@@ -199,9 +238,10 @@ fun SqlEditorField(
                 )
             }
         }
+        if (suggestions.isEmpty()) return@Column
         HorizontalDivider(color = Color(0xFF334154))
         Row(
-            Modifier.fillMaxWidth().height(45.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).horizontalScroll(chipsScroll).padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

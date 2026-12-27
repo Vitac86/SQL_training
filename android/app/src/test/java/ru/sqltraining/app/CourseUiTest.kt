@@ -54,6 +54,10 @@ class CourseUiTest {
         ui.onNodeWithText("Показать таблицу").performScrollTo().performClick()
         ui.onNodeWithText("Скрыть таблицу").assertExists()
         ui.onNodeWithText("buy_pct").assertExists()
+        ui.onNodeWithText("Изменить в редакторе →").performScrollTo().performClick()
+        ui.onNodeWithText("К материалу").performScrollTo().performClick()
+        ui.onNodeWithText("buy_pct").assertExists()
+        ui.onNodeWithText("Доля покупок").assertIsSelected()
     }
 
     @Test fun solveLessonFromScratchAndAdvanceToNextTopic() {
@@ -62,13 +66,14 @@ class CourseUiTest {
         ui.onNodeWithText("Решить задачу 1 из 4").performScrollTo().performClick()
         ui.onNodeWithText("Первая команда").assertExists()
         ui.onNode(hasSetTextAction()).performTextReplacement("SELECT 41;")
-        ui.onNodeWithText("Проверить").performScrollTo().performClick()
-        awaitText("ожидалось")
+        ui.onNodeWithText("Проверить").assertIsDisplayed().performClick()
+        awaitText("Получено 41, ожидалось 42. Проверь выражение после SELECT.")
         for (answer in listOf("SELECT 42;", "SELECT 'BUY';", "SELECT * FROM instruments;", "SELECT * FROM accounts;")) {
             ui.onNode(hasSetTextAction()).performTextReplacement(answer)
-            ui.onNodeWithText("Проверить").performScrollTo().performClick()
-            awaitText("Продолжить обучение")
-            ui.onNodeWithText("Продолжить обучение →").performScrollTo().performClick()
+            ui.onNodeWithText("Проверить").assertIsDisplayed().performClick()
+            val label = if ("accounts" in answer) "Следующий урок →" else "Следующая задача →"
+            awaitText(label)
+            ui.onNodeWithText(label).assertIsDisplayed().performClick()
         }
         ui.onNodeWithText("Выбор столбцов · SELECT и FROM").assertExists()
         ui.onNodeWithContentDescription("Назад").performClick()
@@ -88,6 +93,8 @@ class CourseUiTest {
         ui.onNodeWithText("К теории").performClick()
         ui.onNodeWithText("К задаче").performClick()
         ui.onNode(hasSetTextAction()).assertTextContains("SELECT 4")
+        ui.onNodeWithContentDescription("Назад").performClick()
+        ui.onNodeWithText("Урок 1").assertExists()
         ui.onNodeWithContentDescription("Назад").performClick()
         ui.onNodeWithText("SQL").performClick()
         ui.onNode(hasSetTextAction()).assertTextContains("SELECT 404;")

@@ -52,7 +52,13 @@ internal fun MetricExplorer(result: QueryResult, metrics: List<Metric>) {
     val zero = scale.fraction(0.0)
 
     val chart = remember { BringIntoViewRequester() }
-    LaunchedEffect(result) { chart.bringIntoView() }
+    var revealed by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(result) {
+        if (!revealed) {
+            chart.bringIntoView()
+            revealed = true
+        }
+    }
     Column(Modifier.fillMaxWidth().bringIntoViewRequester(chart),
         verticalArrangement = Arrangement.spacedBy(9.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
